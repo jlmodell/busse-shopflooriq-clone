@@ -140,6 +140,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | REVIEW |
 | 2.5 | Admin: users, queues, stations, andons, shifts, lines, channels, history | [GROK] | REVIEW |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
+| 2.2b | Per-station kiosk routes `/kiosk/[stationId]`; `/kiosk` = station picker for signed-in people (paired tablets redirect to their own) — Jeff request | [CLAUDE] | DOING |
 | 2.6 | Playwright smoke: login, kiosk, TV, admin against mocked APIs | [GROK] | REVIEW |
 | 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
 | 2.8 | Kiosk: show the station's queues, andons, and who is on duty, plus open requests, before any action | [GROK] | REVIEW |
