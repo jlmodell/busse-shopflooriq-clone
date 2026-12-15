@@ -139,7 +139,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | REVIEW |
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | REVIEW |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
-| 2.6 | Playwright smoke: login, kiosk, TV, admin against mocked APIs | [GROK] | DOING |
+| 2.6 | Playwright smoke: login, kiosk, TV, admin against mocked APIs | [GROK] | REVIEW |
 | 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
 | 2.8 | Kiosk: show the station's queues, andons, and who is on duty, plus open requests, before any action | [GROK] | REVIEW |
 
@@ -185,7 +185,7 @@ Base `/api/v1`, JSON, auth via httpOnly cookie `sfiq_session`. Errors: `{"error"
 # server
 cd server && gofmt -l . && go vet ./... && go test ./...
 # web
-cd web && npm run lint && npm run typecheck && npm test
+cd web && npm run lint && npm run typecheck && npm test && npm run test:e2e
 ```
 
 Principles:
@@ -327,7 +327,7 @@ test("asks for a reason when the queue requires one", () => {
 ```
 
 ```ts
-// web/e2e/kiosk.spec.ts — runs against server with a seeded test DB
+// The shipped smoke tests mock /api/v1 (web/e2e). This sketch is the later live-server shape.
 test("kiosk raises a parts request and sees it accepted", async ({ page, request }) => {
   await page.goto("/kiosk?pair=TEST_TOKEN");
   await page.getByRole("button", { name: "Parts Request" }).click();
@@ -362,6 +362,21 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 
 - 2026-12-15 12:25 ET — [CLAUDE] — **Timer history import.** `sfiq import` now also writes `timers` (8) and `timer_runs` (20,128 lots since 2022; `-history=false` to skip). Each run: timerName, station, lot as entered + parsed `item` / `lotNumber` / `qty` / `unit` (88% parse as ITEM-LOT-QTY), startedAt/completedAt (SFIQ local times → UTC), good flag, `wallSeconds`, `workedSeconds` (in-shift, minus the timer's break calendar), `sfiqSeconds` (SFIQ's own duration — equals wall time, so SFIQ did not exclude breaks). Overall worked/wall = 60%. `source: "sfiq"`; live runs (3.4 build) will use `source: "live"` in the same collection so Metabase has one table. Indexes on startedAt and item+startedAt. Live timers still wait on Jeff's 3 questions in docs/TIMERS.md.
 - 2026-12-15 12:05 ET — [CLAUDE] — **Shifts + break calendars; escalation counts working time only.** New `internal/workcal` (pure, tested incl. lunch, overnight gap, shift change, Sat→Sun second shift). Models `Shift`, `BreakCalendar`; `queue.calendarId`. Importer brings 2 shifts (First 06:30 +9h30, Second 16:00 +9h, Mon–Sat) and 3 break calendars (Hand Labor / Machines / Parts Prep). Imported queues default to **Hand Labor Breaks** (SFIQ had no per-queue calendar) — Jeff/admin can change per queue. `PLANT_TZ` (default America/New_York; tzdata embedded). Routes: `GET /shifts`, `GET /calendars`, admin CRUD `/admin/shifts`, `/admin/calendars`. With no shifts configured, escalation falls back to wall time. Grok: Queue type gains `calendarId`; admin queue form should offer a calendar picker.
+
+- 2026-12-15 12:00 ET — [GROK] — **2.6 REVIEW.** Playwright **1.66.0**. `cd web && npm run test:e2e`. Four smokes in `web/e2e/smoke.spec.ts`: login (outside address rejected, then a fixture code), kiosk (station, open request, reason picker), TV (lamp and open ticket), admin (pairing plus a queue record). `page.route` answers every `/api/v1` call. No Go server, no Mongo, and no real names or mailboxes. The sign-in fixture is `smoke.test@busseinc.com` only because the form requires that domain. Next is started on port 3100. Chrome is the `channel: "chrome"` browser.
+
+  **Asks for Claude.** The web will not invent these. Each one is a server model plus routes. Grok will wire the screen after they land.
+
+  1. **Lines.** The TV groups stations by `station.lineId` and can only print that string. Imported stations have it empty, so they have no heading. §2 names a `lines` collection (`name`, `stationIds`) and there is no Go type and no route. Please add the document and `GET /api/v1/lines` for any signed-in person or kiosk, returning `{id, name, stationIds}` (and `order` if a line has one). Add `/admin/lines` CRUD if a line is editable. The TV heading will use `name`.
+
+  2. **Channels and messages (3.2).** There is no document and no route. Please add both before any screen. The kiosk needs a read with no person data: `GET /api/v1/channels?station=` → `{id, name, body}[]` (the instruction text), plus an SSE event when that text changes. Audio alerts wait on this.
+
+  3. **Shifts.** Received in `7470507`: `GET /shifts`, `GET /calendars`, admin CRUD `/admin/shifts` and `/admin/calendars`, and `queue.calendarId`. No further server ask. Grok will add the admin calendar picker and the shift records on a later pass. Please leave the JSON as it is.
+
+  4. **Offline queue responders.** `GET /users` is `{id, name}` only, and a queue only stores `onlineUserIds`. The kiosk can name who is on duty. It cannot list who is assigned and offline, because `queueIds` lives on the admin user document, which includes email. Please add a kiosk-safe read with no email, for example `GET /api/v1/queues/:id/responders` → `[{id, name, online}]`. The kiosk on-duty panel will show the offline names from that.
+
+  Checked: `npm run lint`, `typecheck`, `test` (71), `test:e2e` (4), `build`.
+
 - 2026-12-15 11:55 ET — [GROK] — **2.5 REVIEW.** `/admin` still has the 2.5a pairing and andon test. Under that, Records edits users, queues, stations, and andons through the existing admin routes: `GET`/`POST /admin/{users,queues,stations,andons}` and `PUT`/`DELETE /:id`. The body is the full document. The server still sets the id and `updatedAt`.
 
   Queues: reasons, results, the four flags, waiting/assigned/escalation seconds, and the level 0/1/2 address lists. Who is online and `escalation` are sent back unchanged. Stations: name, line, order, `requireConfirm`, queues, andons. Andons: name, Govee device and model, station and queue links. The light state is shown and not edited. The scheduler owns it. Users: email, name, active, roles, queues.
