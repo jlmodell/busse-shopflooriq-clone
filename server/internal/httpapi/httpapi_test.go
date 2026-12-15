@@ -467,6 +467,63 @@ func TestFlowYAMLRoundTripSaveAndSimulate(t *testing.T) {
 	}
 }
 
+func TestOneTapAcceptAndStatus(t *testing.T) {
+	e := setup(t)
+	e.a.Cfg.Secret = []byte("test-secret")
+	admin := e.login("jmodell@busseinc.com")
+	kiosk := e.kiosk(admin)
+	_, tk := e.do("POST", "/api/v1/tickets", `{"stationId":"cnv1","queueId":"parts","reason":"Missing parts"}`, kiosk)
+	id := tk["id"].(string)
+	// the alert email carries a one-tap link for its recipient
+	var link string
+	waitFor(t, func() bool {
+		for _, m := range e.mail.Sent() {
+			if m.To[0] == "parts@busseinc.com" && strings.Contains(m.Text, "/act/") {
+				link = m.Text[strings.Index(m.Text, "/act/")+5:]
+				link = link[:strings.IndexAny(link, "\n")]
+				return true
+			}
+		}
+		return false
+	})
+	resp, v := e.do("GET", "/api/v1/act/"+link, "", "")
+	if resp.StatusCode != 200 || v["station"] != "CNV1" || v["open"] != true {
+		t.Fatalf("view %d %v", resp.StatusCode, v)
+	}
+	resp, v = e.do("POST", "/api/v1/act/"+link, `{"action":"onmyway"}`, "")
+	if resp.StatusCode != 200 || v["status"] != "accepted" {
+		t.Fatalf("accept %d %v", resp.StatusCode, v)
+	}
+	got, _ := e.a.Store.Tickets.Get(context.Background(), id)
+	if got.AssigneeID != "email:parts@busseinc.com" {
+		t.Fatalf("assignee = %q", got.AssigneeID)
+	}
+	// a second person's link now says it's taken
+	other := e.a.ActLink(id, "leads@busseinc.com")
+	tok := other[strings.Index(other, "/act/")+5:]
+	resp, v = e.do("POST", "/api/v1/act/"+tok, `{"action":"accept"}`, "")
+	if resp.StatusCode != 409 || v["error"] != "taken" {
+		t.Fatalf("second accept %d %v", resp.StatusCode, v)
+	}
+	// forged link rejected
+	resp, _ = e.do("GET", "/api/v1/act/"+tok+"x", "", "")
+	if resp.StatusCode != 401 {
+		t.Fatalf("forged %d", resp.StatusCode)
+	}
+	// status bar
+	req := httptest.NewRequest("GET", "/api/v1/status", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: kiosk})
+	r2, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	var st struct {
+		Working []map[string]any
+		Waiting []map[string]any
+	}
+	_ = json.NewDecoder(r2.Body).Decode(&st)
+	if len(st.Working) != 1 || st.Working[0]["person"] != "parts@busseinc.com" || st.Working[0]["station"] != "CNV1" || len(st.Waiting) != 0 {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
 func TestAdminOnly(t *testing.T) {
 	e := setup(t)
 	ck := e.login("resp@busseinc.com")

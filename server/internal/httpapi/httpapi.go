@@ -53,6 +53,9 @@ func New(a *app.App, opts Options) *fiber.App {
 	v1.Post("/auth/code", s.requestCode)
 	v1.Post("/auth/verify", s.verify)
 	v1.Post("/auth/kiosk", s.redeemPairing)
+	// one-tap links from alerts (no sign-in; the token is the credential)
+	v1.Get("/act/:token", s.actView)
+	v1.Post("/act/:token", s.actDo)
 
 	// Note: Group("", mw) would apply mw to every later /api/v1 route, so
 	// auth and admin checks are attached per route instead.
@@ -73,6 +76,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/shifts", list(func(st *store.Store) store.Repo[model.Shift] { return st.Shifts }, s))
 	authd.Get("/calendars", list(func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s))
 	authd.Get("/users", s.listUserNames)
+	authd.Get("/status", s.status)
 	authd.Get("/tickets", s.listTickets)
 	authd.Post("/tickets", s.createTicket)
 	authd.Post("/tickets/:id/actions", s.act)
@@ -204,6 +208,8 @@ func errorHandler(c fiber.Ctx, err error) error {
 		status, code = 422, "reason_required"
 	case errors.Is(err, ticket.ErrCancelNotAllowed):
 		status, code = 422, "cancel_not_allowed"
+	case errors.Is(err, app.ErrTaken):
+		status, code = 409, "taken"
 	case errors.Is(err, app.ErrTimerBusy):
 		status, code = 409, "timer_busy"
 	case errors.Is(err, timerrun.ErrInvalid):
@@ -418,6 +424,39 @@ func (s *Server) responders(c fiber.Ctx) error {
 		}
 	}
 	return c.JSON(out)
+}
+
+func (s *Server) actView(c fiber.Ctx) error {
+	v, err := s.App.ViewByToken(c.Context(), c.Params("token"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(v)
+}
+
+func (s *Server) actDo(c fiber.Ctx) error {
+	var in struct {
+		Action string `json:"action"`
+	}
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {action: accept|onmyway|pass}")
+	}
+	v, err := s.App.ActByToken(c.Context(), c.Params("token"), in.Action)
+	if errors.Is(err, app.ErrTaken) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "taken", "message": v.Holder + " already accepted this request", "view": v})
+	}
+	if err != nil {
+		return err
+	}
+	return c.JSON(v)
+}
+
+func (s *Server) status(c fiber.Ctx) error {
+	working, waiting, err := s.App.Status(c.Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"working": working, "waiting": waiting})
 }
 
 // listUserNames returns id+name only, so boards can show who holds a ticket.

@@ -22,7 +22,14 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### Flags
+### 2026-12-15 — CLAUDE: one-tap accept + status bar + timers box
+- Alert emails now carry a per-recipient one-tap link (/act/<token>, HMAC, 7 days). GET only shows the page; buttons POST (On my way / Accept / Pass it on). 409 `taken` if someone beat you to it.
+- GET /api/v1/status → working + waiting; `StatusBar` on board and kiosk (TV: Grok, reuse `components/status/status-bar.tsx`).
+- Kiosk: Job timers moved into a box above the queues (card grid).
+- Verified: go test -race ./..., 87 vitest, typecheck, headless flow (link → On my way → board status chip).
+- Next: 4.1 tray .exe.
+
+## Flags
 
 | Flag | Meaning |
 |---|---|

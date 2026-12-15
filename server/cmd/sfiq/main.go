@@ -8,6 +8,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -93,6 +94,7 @@ func serve(mem bool, seed string) error {
 			CodeResendGap:   30 * time.Second,
 			IdleGreen:       os.Getenv("ANDON_IDLE_GREEN") == "true",
 			Loc:             mustLoc(env("PLANT_TZ", "America/New_York")),
+			Secret:          secret(),
 		},
 		Store: st, Mail: mailer, Hub: hub.New(), Lights: lights, Ops: ops, Now: time.Now,
 	}
@@ -276,6 +278,18 @@ func printRunSummary(timers []model.Timer, runs []model.TimerRun) {
 	for _, t := range timers {
 		fmt.Printf("  timer %-28s active=%-5v stations %v calendar %q\n", t.Name, t.Active, t.StationIDs, t.CalendarID)
 	}
+}
+
+// secret signs one-tap links. Without SESSION_SECRET a random one is used,
+// so links in already-sent emails stop working after a restart.
+func secret() []byte {
+	if v := os.Getenv("SESSION_SECRET"); v != "" && v != "change-me" {
+		return []byte(v)
+	}
+	slog.Warn("SESSION_SECRET not set: one-tap links in alerts will stop working when the server restarts")
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return b
 }
 
 func mustLoc(name string) *time.Location {

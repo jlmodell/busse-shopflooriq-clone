@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusBar } from "@/components/status/status-bar";
 import {
   actOnTicket,
   errorMessage,
@@ -246,6 +247,8 @@ export function BoardScreen() {
           {link === "live" ? "● Live" : link === "polling" ? "Refreshing every 5 s" : "Connecting…"}
         </span>
       </div>
+
+      <StatusBar />
 
       <nav aria-label="Queue filter" className="flex flex-wrap gap-1">
         {myQueues.length > 0 && <FilterChip active={filter === "mine"} onClick={() => setFilter("mine")}>My queues</FilterChip>}

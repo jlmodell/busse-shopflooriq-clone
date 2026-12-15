@@ -11,7 +11,12 @@ import {
   type Timer,
   type TimerRun,
 } from "@/lib/api/client";
-import { applyRun, formatSeconds, previewLot, runningSeconds } from "@/lib/timers/timers";
+import {
+  applyRun,
+  formatSeconds,
+  previewLot,
+  runningSeconds,
+} from "@/lib/timers/timers";
 
 /**
  * Per-lot job stopwatches on a station tablet (docs/TIMERS.md). One lot per
@@ -25,13 +30,18 @@ export function TimerPanel({ stationId }: { stationId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [ts, rs] = await Promise.all([listTimers(stationId), listOpenRuns(stationId)]);
+    const [ts, rs] = await Promise.all([
+      listTimers(stationId),
+      listOpenRuns(stationId),
+    ]);
     setTimers(ts);
     setRuns(rs);
   }, [stationId]);
 
   useEffect(() => {
-    refresh().catch((err) => setError(errorMessage(err, "Could not load timers.")));
+    refresh().catch((err) =>
+      setError(errorMessage(err, "Could not load timers.")),
+    );
   }, [refresh]);
 
   useEffect(() => {
@@ -45,14 +55,16 @@ export function TimerPanel({ stationId }: { stationId: string }) {
     source.addEventListener("timer.updated", (ev) => {
       try {
         const run = JSON.parse(String((ev as MessageEvent).data)) as TimerRun;
-        if (typeof run?.id === "string") setRuns((cur) => applyRun(cur, run, stationId));
+        if (typeof run?.id === "string")
+          setRuns((cur) => applyRun(cur, run, stationId));
       } catch {
         /* ignore malformed frame */
       }
     });
     source.onopen = () => void refresh().catch(() => undefined);
     const poll = window.setInterval(() => {
-      if (source.readyState !== EventSource.OPEN) void refresh().catch(() => undefined);
+      if (source.readyState !== EventSource.OPEN)
+        void refresh().catch(() => undefined);
     }, 10_000);
     return () => {
       source.close();
@@ -60,23 +72,33 @@ export function TimerPanel({ stationId }: { stationId: string }) {
     };
   }, [stationId, refresh]);
 
-  if (error) return <p role="alert" className="alert-bad text-2xl font-semibold">{error}</p>;
+  if (error)
+    return (
+      <p role="alert" className="alert-bad text-2xl font-semibold">
+        {error}
+      </p>
+    );
   if (timers === null) return <p className="kiosk-quiet">Loading timers…</p>;
   if (timers.length === 0) return null;
 
   return (
     <section className="kiosk-stack" aria-label="Job timers">
       <h2 className="text-3xl">Job timers</h2>
-      {timers.map((t) => (
-        <TimerCard
-          key={t.id}
-          timer={t}
-          stationId={stationId}
-          run={runs.find((r) => r.timerId === t.id)}
-          now={now}
-          onChange={(r) => setRuns((cur) => applyRun(cur, r, stationId))}
-        />
-      ))}
+      <div
+        className="grid gap-3"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(17rem, 1fr))" }}
+      >
+        {timers.map((t) => (
+          <TimerCard
+            key={t.id}
+            timer={t}
+            stationId={stationId}
+            run={runs.find((r) => r.timerId === t.id)}
+            now={now}
+            onChange={(r) => setRuns((cur) => applyRun(cur, r, stationId))}
+          />
+        ))}
+      </div>
     </section>
   );
 }
@@ -120,16 +142,26 @@ function TimerCard({
   }
 
   const preview = previewLot(lot);
-  const reasons = timer.notGoodReasons.length ? timer.notGoodReasons : ["Other"];
+  const reasons = timer.notGoodReasons.length
+    ? timer.notGoodReasons
+    : ["Other"];
   const finalReason = reason === "Other" ? other.trim() : reason;
 
   return (
     <article className="kiosk-queue-card" aria-label={timer.name}>
       <h3>{timer.name}</h3>
-      {msg ? <p role="alert" className="alert-bad text-xl font-semibold">{msg}</p> : null}
+      {msg ? (
+        <p role="alert" className="alert-bad text-xl font-semibold">
+          {msg}
+        </p>
+      ) : null}
 
       {!run && step !== "entering" ? (
-        <button type="button" className="kiosk-call" onClick={() => setStep("entering")}>
+        <button
+          type="button"
+          className="kiosk-call"
+          onClick={() => setStep("entering")}
+        >
           Start a lot
         </button>
       ) : null}
@@ -139,7 +171,8 @@ function TimerCard({
           className="kiosk-stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (lot.trim()) void act(() => startRun({ timerId: timer.id, stationId, lot }));
+            if (lot.trim())
+              void act(() => startRun({ timerId: timer.id, stationId, lot }));
           }}
         >
           <label className="text-2xl font-semibold" htmlFor={`lot-${timer.id}`}>
@@ -157,19 +190,29 @@ function TimerCard({
           {lot.trim() ? (
             preview ? (
               <p className="text-xl">
-                Item <b>{preview.item}</b> · Lot <b>{preview.lot}</b> · Qty <b>{preview.qty}</b> {preview.unit}
+                Item <b>{preview.item}</b> · Lot <b>{preview.lot}</b> · Qty{" "}
+                <b>{preview.qty}</b> {preview.unit}
               </p>
             ) : (
               <p className="text-xl font-semibold text-amber-700">
-                That doesn&apos;t look like item-lot-qty. You can still start it — double-check it first.
+                That doesn&apos;t look like item-lot-qty. You can still start it
+                — double-check it first.
               </p>
             )
           ) : null}
           <div className="flex flex-wrap gap-3">
-            <button type="submit" className="kiosk-call" disabled={busy || !lot.trim()}>
+            <button
+              type="submit"
+              className="kiosk-call"
+              disabled={busy || !lot.trim()}
+            >
               Start timer
             </button>
-            <button type="button" className="kiosk-secondary" onClick={() => setStep("idle")}>
+            <button
+              type="button"
+              className="kiosk-secondary"
+              onClick={() => setStep("idle")}
+            >
               Back
             </button>
           </div>
@@ -182,20 +225,42 @@ function TimerCard({
           <p className="kiosk-clock tabular-nums" aria-live="off">
             {formatSeconds(runningSeconds(run, now))}
           </p>
-          <p className="text-xl font-semibold">{run.status === "paused" ? "Paused" : "Running"} · breaks are taken off when the lot is finished</p>
+          <p className="text-xl font-semibold">
+            {run.status === "paused" ? "Paused" : "Running"} · breaks are taken
+            off when the lot is finished
+          </p>
 
           {step === "idle" ? (
             <div className="flex flex-wrap gap-3">
               {run.status === "running" ? (
-                <button type="button" className="kiosk-secondary" disabled={busy} onClick={() => void act(() => actOnRun(run.id, { action: "pause" }))}>
+                <button
+                  type="button"
+                  className="kiosk-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => actOnRun(run.id, { action: "pause" }))
+                  }
+                >
                   Pause
                 </button>
               ) : (
-                <button type="button" className="kiosk-secondary" disabled={busy} onClick={() => void act(() => actOnRun(run.id, { action: "resume" }))}>
+                <button
+                  type="button"
+                  className="kiosk-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => actOnRun(run.id, { action: "resume" }))
+                  }
+                >
                   Resume
                 </button>
               )}
-              <button type="button" className="kiosk-call" disabled={busy} onClick={() => setStep("finishing")}>
+              <button
+                type="button"
+                className="kiosk-call"
+                disabled={busy}
+                onClick={() => setStep("finishing")}
+              >
                 Finish lot
               </button>
             </div>
@@ -203,13 +268,32 @@ function TimerCard({
 
           {step === "finishing" ? (
             <div className="flex flex-wrap gap-3">
-              <button type="button" className="kiosk-call" disabled={busy} onClick={() => void act(() => actOnRun(run.id, { action: "complete", good: true }))}>
+              <button
+                type="button"
+                className="kiosk-call"
+                disabled={busy}
+                onClick={() =>
+                  void act(() =>
+                    actOnRun(run.id, { action: "complete", good: true }),
+                  )
+                }
+              >
                 ✓ Good
               </button>
-              <button type="button" className="kiosk-secondary" disabled={busy} onClick={() => setStep("notGood")}>
+              <button
+                type="button"
+                className="kiosk-secondary"
+                disabled={busy}
+                onClick={() => setStep("notGood")}
+              >
                 ✗ Not good
               </button>
-              <button type="button" className="kiosk-secondary" disabled={busy} onClick={() => setStep("idle")}>
+              <button
+                type="button"
+                className="kiosk-secondary"
+                disabled={busy}
+                onClick={() => setStep("idle")}
+              >
                 Back
               </button>
             </div>
@@ -220,11 +304,22 @@ function TimerCard({
               className="kiosk-stack"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (finalReason) void act(() => actOnRun(run.id, { action: "complete", good: false, reason: finalReason }));
+                if (finalReason)
+                  void act(() =>
+                    actOnRun(run.id, {
+                      action: "complete",
+                      good: false,
+                      reason: finalReason,
+                    }),
+                  );
               }}
             >
               <p className="text-2xl font-semibold">Why is it not good?</p>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Reason">
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Reason"
+              >
                 {reasons.map((r) => (
                   <button
                     key={r}
@@ -248,10 +343,18 @@ function TimerCard({
                 />
               ) : null}
               <div className="flex flex-wrap gap-3">
-                <button type="submit" className="kiosk-call" disabled={busy || !finalReason}>
+                <button
+                  type="submit"
+                  className="kiosk-call"
+                  disabled={busy || !finalReason}
+                >
                   Finish as not good
                 </button>
-                <button type="button" className="kiosk-secondary" onClick={() => setStep("finishing")}>
+                <button
+                  type="button"
+                  className="kiosk-secondary"
+                  onClick={() => setStep("finishing")}
+                >
                   Back
                 </button>
               </div>

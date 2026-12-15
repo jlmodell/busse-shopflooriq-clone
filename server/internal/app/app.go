@@ -10,12 +10,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/acttoken"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/escalation"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/flow"
@@ -49,6 +51,7 @@ type Config struct {
 	CodeResendGap   time.Duration
 	IdleGreen       bool           // physical lights show green when clear; default off (as Shop Floor IQ did)
 	Loc             *time.Location // plant time zone for shifts/breaks (nil = UTC)
+	Secret          []byte         // signs one-tap links in alerts (SESSION_SECRET)
 }
 
 type App struct {
@@ -439,16 +442,41 @@ func (a *App) event(ctx context.Context, t model.Ticket, action, actor, from, to
 // "0" is a new ticket, "1" overdue, "2" escalated. internal/notify renders
 // the text and HTML and retries. No phone or web push.
 func (a *App) notify(ctx context.Context, t model.Ticket, q model.Queue, st model.Station, level int, to []string, reminder bool) {
-	if len(to) == 0 {
-		return
+	// One message per person so each gets their own one-tap link.
+	for _, addr := range to {
+		a.notifyOne(ctx, t, q, st, level, addr, reminder)
 	}
-	q.Notify = map[string][]string{fmt.Sprint(level): to}
+}
+
+// ActLink is the one-tap link for one recipient (empty if links are off).
+func (a *App) ActLink(ticketID, email string) string {
+	if len(a.Cfg.Secret) == 0 || a.Cfg.PublicURL == "" {
+		return ""
+	}
+	tok := acttoken.Sign(a.Cfg.Secret, acttoken.Claims{TicketID: ticketID, Email: email, Exp: a.now().Add(7 * 24 * time.Hour)})
+	return a.Cfg.PublicURL + "/act/" + tok
+}
+
+func (a *App) notifyOne(ctx context.Context, t model.Ticket, q model.Queue, st model.Station, level int, addr string, reminder bool) {
+	q.Notify = map[string][]string{fmt.Sprint(level): {addr}}
 	msg, ok := notify.Render(notify.Notice{Ticket: t, Queue: q, Station: st, Level: level, PublicURL: a.Cfg.PublicURL})
 	if !ok {
 		return
 	}
 	if reminder {
 		msg.Subject = "[Reminder] " + msg.Subject
+	}
+	if link := a.ActLink(t.ID, addr); link != "" {
+		msg.Text = "Accept / On my way / Pass it on (no sign-in):\n" + link + "\n\n" + msg.Text
+		btn := `<p style="margin:16px 0"><a href="` + html.EscapeString(link) + `" style="background:#0b6e6e;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-family:Arial,sans-serif">Accept / On my way</a></p>`
+		if i := strings.Index(msg.HTML, "<body"); i >= 0 {
+			if j := strings.Index(msg.HTML[i:], ">"); j >= 0 {
+				k := i + j + 1
+				msg.HTML = msg.HTML[:k] + btn + msg.HTML[k:]
+			}
+		} else if msg.HTML != "" {
+			msg.HTML = btn + msg.HTML
+		}
 	}
 	err := notify.Deliver(ctx, a.Mail.Send, msg, notify.Attempts, a.deliverSleep)
 	logEntry := model.NotificationLog{ID: model.NewID(), TicketID: t.ID, Level: level, To: msg.To, Subject: msg.Subject, At: a.now()}
@@ -936,4 +964,183 @@ func (a *App) ActOnRun(ctx context.Context, p Principal, id string, cmd timerrun
 	}
 	a.Hub.Publish(hub.Event{Type: "timer.updated", StationID: nr.StationID, Data: nr})
 	return nr, nil
+}
+
+// ---------- one-tap actions + status ----------
+
+var ErrTaken = errors.New("someone already accepted this request")
+
+// TokenView is what the one-tap page shows.
+type TokenView struct {
+	TicketID  string    `json:"ticketId"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Queue     string    `json:"queue"`
+	Station   string    `json:"station"`
+	Reason    string    `json:"reason"`
+	Note      string    `json:"note"`
+	Status    string    `json:"status"`
+	Holder    string    `json:"holder"` // who accepted it, if anyone
+	CreatedAt time.Time `json:"createdAt"`
+	Open      bool      `json:"open"`
+	CanPass   bool      `json:"canPass"`
+}
+
+func (a *App) tokenTicket(ctx context.Context, tok string) (acttoken.Claims, model.Ticket, error) {
+	c, err := acttoken.Verify(a.Cfg.Secret, tok, a.now())
+	if err != nil {
+		return c, model.Ticket{}, fmt.Errorf("%w: %v", ErrUnauthorized, err)
+	}
+	t, err := a.Store.Tickets.Get(ctx, c.TicketID)
+	return c, t, err
+}
+
+func (a *App) viewOf(ctx context.Context, c acttoken.Claims, t model.Ticket) TokenView {
+	q, _ := a.Store.Queues.Get(ctx, t.QueueID)
+	st, _ := a.Store.Stations.Get(ctx, t.StationID)
+	v := TokenView{TicketID: t.ID, Email: c.Email, Queue: q.Name, Station: st.Name, Reason: t.Reason, Note: t.Note,
+		Status: string(t.Status), CreatedAt: t.CreatedAt, Open: t.Open()}
+	if u, err := store.One(ctx, a.Store.Users, store.Filter{"email": {c.Email}}); err == nil {
+		v.Name = u.Name
+	}
+	if t.AssigneeID != "" {
+		if u, err := a.Store.Users.Get(ctx, t.AssigneeID); err == nil {
+			v.Holder = u.Name
+		} else {
+			v.Holder = strings.TrimPrefix(t.AssigneeID, "email:")
+		}
+	}
+	v.CanPass = t.Status == ticket.Waiting && t.Level+1 < len(flow.Ladder(q))
+	return v
+}
+
+// ViewByToken backs GET /act/:token.
+func (a *App) ViewByToken(ctx context.Context, tok string) (TokenView, error) {
+	c, t, err := a.tokenTicket(ctx, tok)
+	if err != nil {
+		return TokenView{}, err
+	}
+	return a.viewOf(ctx, c, t), nil
+}
+
+// ActByToken: accept | onmyway | pass, as the link's recipient, no sign-in.
+func (a *App) ActByToken(ctx context.Context, tok, action string) (TokenView, error) {
+	c, t, err := a.tokenTicket(ctx, tok)
+	if err != nil {
+		return TokenView{}, err
+	}
+	actor := "email:" + c.Email
+	if u, err := store.One(ctx, a.Store.Users, store.Filter{"email": {c.Email}}); err == nil && u.Active {
+		actor = u.ID
+	}
+	q, err := a.Store.Queues.Get(ctx, t.QueueID)
+	if err != nil {
+		return TokenView{}, err
+	}
+	switch action {
+	case "accept", "onmyway":
+		if t.Status != ticket.Waiting {
+			if t.AssigneeID == actor {
+				return a.viewOf(ctx, c, t), nil // already theirs
+			}
+			return a.viewOf(ctx, c, t), ErrTaken
+		}
+		nt, err := ticket.Apply(t, q.Rules(), ticket.Command{Action: ticket.Accept, ActorID: actor, At: a.now()})
+		if err != nil {
+			return TokenView{}, err
+		}
+		if err := a.Store.Tickets.Put(ctx, nt); err != nil {
+			return TokenView{}, err
+		}
+		a.event(ctx, nt, "accept", actor, string(t.Status), string(nt.Status), map[string]any{"via": "link", "onMyWay": action == "onmyway"})
+		a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: nt.StationID, QueueID: nt.QueueID, Data: nt})
+		a.RefreshAndons(ctx)
+		return a.viewOf(ctx, c, nt), nil
+	case "pass":
+		// "Can't — pass it on": climb to the next rung now.
+		ladder := flow.Ladder(q)
+		if t.Status != ticket.Waiting || t.Level+1 >= len(ladder) {
+			return a.viewOf(ctx, c, t), fmt.Errorf("%w: nothing to pass to", ErrInvalid)
+		}
+		dir, _ := a.directory(ctx)
+		from := t.Level
+		send := a.climb(&t, q, dir, from, from+1, false)
+		t.UpdatedAt = a.now()
+		if err := a.Store.Tickets.Put(ctx, t); err != nil {
+			return TokenView{}, err
+		}
+		a.event(ctx, t, "escalate", actor, fmt.Sprint(from), fmt.Sprint(t.Level), map[string]any{"why": "passed on by " + c.Email})
+		a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: t.StationID, QueueID: t.QueueID, Data: t})
+		st, _ := a.Store.Stations.Get(ctx, t.StationID)
+		go send(context.WithoutCancel(ctx), st)
+		a.RefreshAndons(ctx)
+		return a.viewOf(ctx, c, t), nil
+	}
+	return TokenView{}, fmt.Errorf("%w: action must be accept, onmyway or pass", ErrInvalid)
+}
+
+// StatusItem is one entry of the who's-working bar.
+type StatusItem struct {
+	TicketID  string    `json:"ticketId"`
+	Person    string    `json:"person,omitempty"`
+	PersonID  string    `json:"personId,omitempty"`
+	Queue     string    `json:"queue"`
+	QueueID   string    `json:"queueId"`
+	Station   string    `json:"station"`
+	StationID string    `json:"stationId"`
+	Status    string    `json:"status"`
+	Level     int       `json:"level"`
+	Rung      string    `json:"rung"`
+	Color     string    `json:"color"` // station color
+	Since     time.Time `json:"since"`
+}
+
+// Status: who is working what, and what's still waiting (oldest first).
+func (a *App) Status(ctx context.Context) (working, waiting []StatusItem, err error) {
+	open, err := a.Store.Tickets.Find(ctx, store.Filter{"status": store.OpenStatuses})
+	if err != nil {
+		return nil, nil, err
+	}
+	qs, _ := a.Store.Queues.Find(ctx, nil)
+	sts, _ := a.Store.Stations.Find(ctx, nil)
+	us, _ := a.Store.Users.Find(ctx, nil)
+	qn, sn, un := map[string]model.Queue{}, map[string]model.Station{}, map[string]string{}
+	for _, q := range qs {
+		qn[q.ID] = q
+	}
+	for _, s := range sts {
+		sn[s.ID] = s
+	}
+	for _, u := range us {
+		un[u.ID] = u.Name
+	}
+	working, waiting = []StatusItem{}, []StatusItem{}
+	for _, t := range open {
+		q, st := qn[t.QueueID], sn[t.StationID]
+		it := StatusItem{TicketID: t.ID, Queue: q.Name, QueueID: q.ID, Station: st.Name, StationID: st.ID, Status: string(t.Status), Level: t.Level, Color: st.Color, Since: t.CreatedAt}
+		if l := flow.Ladder(q); t.Level < len(l) {
+			it.Rung = l[t.Level].Label
+		}
+		if t.Status == ticket.Waiting {
+			waiting = append(waiting, it)
+			continue
+		}
+		it.PersonID = t.AssigneeID
+		it.Person = un[t.AssigneeID]
+		if it.Person == "" {
+			it.Person = strings.TrimPrefix(t.AssigneeID, "email:")
+		}
+		if !t.AcceptedAt.IsZero() {
+			it.Since = t.AcceptedAt
+		}
+		working = append(working, it)
+	}
+	slices.SortFunc(working, func(x, y StatusItem) int { return x.Since.Compare(y.Since) })
+	slices.SortFunc(waiting, func(x, y StatusItem) int {
+		if x.Level != y.Level {
+			return y.Level - x.Level
+		}
+		return x.Since.Compare(y.Since)
+	})
+	return working, waiting, nil
 }

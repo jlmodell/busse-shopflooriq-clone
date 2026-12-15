@@ -41,6 +41,7 @@ import { BusseLogo } from "@/components/busse-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { RaiseTicket } from "./raise-ticket";
 import { TimerPanel } from "@/components/timers/timer-panel";
+import { StatusBar } from "@/components/status/status-bar";
 
 const POLL_MS = 5000;
 
@@ -626,7 +627,11 @@ export function KioskScreen({ routeStationId }: { routeStationId?: string } = {}
           )}
         </section>
 
-        <section className="kiosk-stack" aria-label="Queues">
+        <div className="kiosk-stack">
+          <StatusBar compact />
+          {/* Job timers sit above the queues (Jeff) */}
+          <TimerPanel stationId={view.station.id} />
+          <section className="kiosk-stack" aria-label="Queues">
           <h2 className="text-3xl">Queues</h2>
           {callable.length === 0 ? (
             <p className="text-2xl">This station has no queues.</p>
@@ -695,8 +700,7 @@ export function KioskScreen({ routeStationId }: { routeStationId?: string } = {}
             })
           )}
         </section>
-
-        <TimerPanel stationId={view.station.id} />
+        </div>
       </div>
 
       {raising ? (
