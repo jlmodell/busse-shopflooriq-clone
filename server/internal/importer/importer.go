@@ -99,6 +99,7 @@ type sfUser struct {
 	Email     string
 	FirstName string
 	LastName  string
+	UserName  string
 	IsHidden  bool
 }
 
@@ -191,7 +192,7 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 	for _, u := range users {
 		e := email[u.ID]
 		if !strings.HasSuffix(e, "@busseinc.com") {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("user %s %s skipped: no busseinc.com email", u.FirstName, u.LastName))
+			r.Warnings = append(r.Warnings, fmt.Sprintf("SFIQ login %q (%s %s) skipped: no @busseinc.com email on that login", u.UserName, strings.TrimSpace(u.FirstName), strings.TrimSpace(u.LastName)))
 			continue
 		}
 		roles := []string{}
