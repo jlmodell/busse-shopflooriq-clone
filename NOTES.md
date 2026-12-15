@@ -151,7 +151,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 3.1 | Rules engine; port the 18 existing rules | [CLAUDE] | TODO |
 | 3.2 | Channels/messages + audio alerts | [GROK] | TODO |
 | 3.3 | Metabase dashboards on `ticket_events` | [JEFF] | TODO |
-| 3.4 | Timers: analysis done → `docs/TIMERS.md` (per-lot job stopwatches, ~500 lots/month, break-aware). Build after Jeff answers the 3 questions there | [CLAUDE] | DECIDE |
+| 3.4 | Timers: analysis done → `docs/TIMERS.md` (per-lot job stopwatches, ~500 lots/month, break-aware). Live timers: server + kiosk panel | [CLAUDE] | DOING |
 | 3.5 | Govee LAN API path | [CLAUDE] | TODO |
 | 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | REVIEW (files ready, Jeff to run on VM) |
 
@@ -521,6 +521,7 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
 | 2026-12-15 | Andon colors: clear = **off** (as SFIQ did; `ANDON_IDLE_GREEN=true` shows green), open = yellow, overdue/escalated = red. Virtual andons on screens always show green when clear. | Claude — Jeff to confirm |
 | 2026-12-15 | Timer lots are **typed**, not scanned: text box + format hint + parsed preview, warn-don't-block on non-matching lots | Jeff |
+| 2026-12-15 | "Not good" timer runs require a reason from a per-timer prefilled list (+ Other / free text) | Jeff |
 | 2026-12-15 | `queue.notify` keys: "0" = new ticket, "1" = overdue warning, "2" = escalated | Claude |
 | 2026-12-15 | First admins come from `ADMIN_EMAILS`; other users must exist (imported or created in admin) unless `AUTO_CREATE_USERS=true` | Claude |
 | 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt groups (plain email distribution groups — no paging/SMS) configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
