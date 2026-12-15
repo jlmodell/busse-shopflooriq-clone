@@ -60,6 +60,27 @@ type App struct {
 
 	lightMu  sync.Mutex
 	lightCur map[string]string // andon id -> last state pushed to lights
+
+	healthMu sync.Mutex
+	lastTick time.Time
+	tickErr  string
+}
+
+// Health reports scheduler liveness for /healthz.
+func (a *App) Health() (lastTick time.Time, tickErr string) {
+	a.healthMu.Lock()
+	defer a.healthMu.Unlock()
+	return a.lastTick, a.tickErr
+}
+
+func (a *App) recordTick(err error) {
+	a.healthMu.Lock()
+	defer a.healthMu.Unlock()
+	a.lastTick = a.now()
+	a.tickErr = ""
+	if err != nil {
+		a.tickErr = err.Error()
+	}
 }
 
 var (
@@ -528,7 +549,9 @@ func (a *App) RunScheduler(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := a.Tick(ctx); err != nil {
+			err := a.Tick(ctx)
+			a.recordTick(err)
+			if err != nil {
 				slog.Error("tick", "err", err)
 				if a.Ops != nil {
 					_, _ = a.Ops.Alert(ctx, "tick", "escalation tick failed: "+err.Error())

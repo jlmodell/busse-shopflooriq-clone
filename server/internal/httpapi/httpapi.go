@@ -41,7 +41,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	s := &Server{App: a, Opts: opts}
 	f := fiber.New(fiber.Config{ErrorHandler: errorHandler, AppName: "sfiq", Immutable: true}) // Immutable: fasthttp reuses Params/Query buffers otherwise
 
-	f.Get("/healthz", func(c fiber.Ctx) error { return c.JSON(fiber.Map{"ok": true}) })
+	f.Get("/healthz", s.health)
 
 	v1 := f.Group("/api/v1")
 	v1.Post("/auth/code", s.requestCode)
@@ -106,6 +106,30 @@ func (m routeMW) Get(p string, h fiber.Handler)    { m.add(http.MethodGet, p, h)
 func (m routeMW) Post(p string, h fiber.Handler)   { m.add(http.MethodPost, p, h) }
 func (m routeMW) Put(p string, h fiber.Handler)    { m.add(http.MethodPut, p, h) }
 func (m routeMW) Delete(p string, h fiber.Handler) { m.add(http.MethodDelete, p, h) }
+
+// health: 200 when storage answers and the scheduler ticked recently (or
+// hasn't had time to yet); 503 otherwise. Safe for uptime monitors.
+func (s *Server) health(c fiber.Ctx) error {
+	out := fiber.Map{"ok": true}
+	if _, err := s.App.Store.Queues.Find(c.Context(), store.Filter{"_id": {"__healthcheck__"}}); err != nil {
+		out["ok"], out["storage"] = false, "error"
+	}
+	last, tickErr := s.App.Health()
+	if !last.IsZero() {
+		age := s.App.Now().Sub(last)
+		out["lastTick"] = last
+		if age > 2*time.Minute {
+			out["ok"], out["scheduler"] = false, fmt.Sprintf("no tick for %s", age.Round(time.Second))
+		}
+	}
+	if tickErr != "" {
+		out["ok"], out["scheduler"] = false, "last tick failed"
+	}
+	if out["ok"] == false {
+		return c.Status(http.StatusServiceUnavailable).JSON(out)
+	}
+	return c.JSON(out)
+}
 
 // ---------- errors ----------
 
