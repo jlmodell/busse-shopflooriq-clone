@@ -23,4 +23,5 @@ type (
 	outboxT    = model.OutboxMessage
 	groupT     = model.Group
 	attachT    = model.Attachment
+	settingsT  = model.Settings
 )

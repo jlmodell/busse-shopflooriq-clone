@@ -156,3 +156,21 @@ func ParseHHMM(s string) (int, error) {
 	}
 	return days*1440 + h*60 + m, nil
 }
+
+// OnShift reports whether t falls inside shift s (breaks don't count as off).
+func OnShift(s Shift, t time.Time, loc *time.Location) bool {
+	lt := t.In(loc)
+	for _, back := range []int{1, 0} {
+		y, m, d := lt.AddDate(0, 0, -back).Date()
+		mid := time.Date(y, m, d, 0, 0, 0, 0, loc)
+		if !s.Days[int(mid.Weekday())] || s.Duration <= 0 {
+			continue
+		}
+		a := mid.Add(time.Duration(s.Start) * time.Minute)
+		b := a.Add(time.Duration(s.Duration) * time.Minute)
+		if !lt.Before(a) && lt.Before(b) {
+			return true
+		}
+	}
+	return false
+}

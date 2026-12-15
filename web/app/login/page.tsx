@@ -15,7 +15,8 @@ export default function LoginPage() {
         <div className="auth-card">
           <LoginEmailForm />
           <p className="note" style={{ marginTop: 12 }}>
-            Only @busseinc.com addresses can sign in. The code expires in 10 minutes.
+            Only @busseinc.com addresses can sign in. The code expires in 10
+            minutes.
           </p>
         </div>
       </div>

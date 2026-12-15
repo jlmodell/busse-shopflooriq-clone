@@ -9,13 +9,16 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   const incoming = new URL(request.url);
-  const upstream = await fetch(`${serverOrigin()}/api/v1/stream${incoming.search}`, {
-    headers: {
-      accept: "text/event-stream",
-      cookie: request.headers.get("cookie") ?? "",
+  const upstream = await fetch(
+    `${serverOrigin()}/api/v1/stream${incoming.search}`,
+    {
+      headers: {
+        accept: "text/event-stream",
+        cookie: request.headers.get("cookie") ?? "",
+      },
+      cache: "no-store",
     },
-    cache: "no-store",
-  });
+  );
 
   const headers = new Headers();
   const contentType = upstream.headers.get("content-type");

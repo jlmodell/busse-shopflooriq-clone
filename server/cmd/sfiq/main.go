@@ -98,6 +98,7 @@ func serve(mem bool, seed string) error {
 		},
 		Store: st, Mail: mailer, Hub: hub.New(), Lights: lights, Ops: ops, Now: time.Now,
 	}
+	a.LoadSettings(ctx)
 	go a.RunScheduler(ctx, 15*time.Second)
 	a.RefreshAndons(ctx)
 

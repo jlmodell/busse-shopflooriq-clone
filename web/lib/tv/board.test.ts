@@ -71,7 +71,9 @@ describe("virtual andon color", () => {
 
   test("a station with no open work is green", () => {
     expect(ticketsLamp([])).toBe("green");
-    expect(ticketsLamp([ticket({ status: "completed", level: 2 })])).toBe("green");
+    expect(ticketsLamp([ticket({ status: "completed", level: 2 })])).toBe(
+      "green",
+    );
   });
 
   test("open work is yellow until a ticket is overdue, then red", () => {
@@ -81,12 +83,22 @@ describe("virtual andon color", () => {
 
   test("a linked andon can raise the station color, a queue-only andon cannot", () => {
     const pack = station({ id: "pack", andonIds: [] });
-    expect(stationLamp(pack, [andon({ state: "red", stationIds: ["pack"] })], [])).toBe("red");
-    expect(stationLamp(pack, [andon({ state: "off", stationIds: ["pack"] })], [])).toBe("green");
     expect(
-      stationLamp(pack, [andon({ state: "red", stationIds: [], queueIds: ["parts"] })], []),
+      stationLamp(pack, [andon({ state: "red", stationIds: ["pack"] })], []),
+    ).toBe("red");
+    expect(
+      stationLamp(pack, [andon({ state: "off", stationIds: ["pack"] })], []),
     ).toBe("green");
-    expect(stationLamp(pack, [], [ticket({ stationId: "pack", level: 2 })])).toBe("red");
+    expect(
+      stationLamp(
+        pack,
+        [andon({ state: "red", stationIds: [], queueIds: ["parts"] })],
+        [],
+      ),
+    ).toBe("green");
+    expect(
+      stationLamp(pack, [], [ticket({ stationId: "pack", level: 2 })]),
+    ).toBe("red");
   });
 });
 
@@ -124,12 +136,17 @@ describe("station groups", () => {
 
 describe("live tickets", () => {
   test("adds, replaces, and drops a closed ticket", () => {
-    const added = applyTvTicket([], ticket({ id: "new", createdAt: "2026-12-15T15:05:00Z" }));
+    const added = applyTvTicket(
+      [],
+      ticket({ id: "new", createdAt: "2026-12-15T15:05:00Z" }),
+    );
     const both = applyTvTicket(added, ticket());
     expect(both.map((item) => item.id)).toEqual(["t1", "new"]);
     const started = applyTvTicket(both, ticket({ status: "started" }));
     expect(started.find((item) => item.id === "t1")?.status).toBe("started");
     const closed = applyTvTicket(started, ticket({ status: "completed" }));
-    expect(openForStation(closed, "st1").map((item) => item.id)).toEqual(["new"]);
+    expect(openForStation(closed, "st1").map((item) => item.id)).toEqual([
+      "new",
+    ]);
   });
 });

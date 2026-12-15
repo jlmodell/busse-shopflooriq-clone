@@ -78,6 +78,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/calendars", list(func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s))
 	authd.Get("/users", s.listUserNames)
 	authd.Get("/status", s.status)
+	authd.Get("/settings", s.getSettings)
 	authd.Post("/me/desktop-token", s.desktopToken)
 	authd.Get("/me/alerts", s.myAlerts)
 	authd.Get("/tickets", s.listTickets)
@@ -94,6 +95,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Get("/admin/audit", s.listAudit)
 	admin.Post("/admin/users/:id/login-code", s.issueCode)
 	admin.Get("/admin/people.csv", s.peopleCSV)
+	admin.Put("/admin/settings", s.putSettings)
 	admin.Get("/admin/flows", s.listFlows)
 	admin.Post("/admin/flows/simulate", s.simulateFlow)
 	admin.Get("/admin/flows/:id", s.getFlow)
@@ -1155,4 +1157,27 @@ func (s *Server) getFile(c fiber.Ctx) error {
 	c.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	c.Set("Cache-Control", "private, max-age=86400")
 	return c.Send(f.Data)
+}
+
+func (s *Server) getSettings(c fiber.Ctx) error {
+	st, err := s.App.Settings(c.Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(st)
+}
+
+func (s *Server) putSettings(c fiber.Ctx) error {
+	var in model.Settings
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {plantName, timeZone}")
+	}
+	before, _ := s.App.Settings(c.Context())
+	out, err := s.App.SaveSettings(c.Context(), in)
+	if err != nil {
+		return err
+	}
+	s.audit(c, "settings", "plant", "update", &before, &out)
+	s.App.RefreshAndons(context.WithoutCancel(c.Context()))
+	return c.JSON(out)
 }

@@ -41,7 +41,8 @@ async function request<T>(
     expect: Expectation;
   },
 ): Promise<T> {
-  const method = options.method ?? (options.body === undefined ? "GET" : "POST");
+  const method =
+    options.method ?? (options.body === undefined ? "GET" : "POST");
   const headers = new Headers();
   let body: string | undefined;
   if (options.body !== undefined) {
@@ -178,7 +179,10 @@ export async function me(): Promise<Me> {
 }
 
 export async function listQueues(): Promise<Queue[]> {
-  return assertList(await request<unknown>("/queues", { expect: "2xx" }), "Queue");
+  return assertList(
+    await request<unknown>("/queues", { expect: "2xx" }),
+    "Queue",
+  );
 }
 
 export async function listStations(): Promise<Station[]> {
@@ -189,40 +193,62 @@ export async function listStations(): Promise<Station[]> {
 }
 
 export async function listAndons(): Promise<Andon[]> {
-  return assertList(await request<unknown>("/andons", { expect: "2xx" }), "Andon");
+  return assertList(
+    await request<unknown>("/andons", { expect: "2xx" }),
+    "Andon",
+  );
 }
 
 /** GET /shifts — plant shifts. Any signed-in person. */
 export async function listShifts(): Promise<Shift[]> {
-  return assertList(await request<unknown>("/shifts", { expect: "2xx" }), "Shift");
+  return assertList(
+    await request<unknown>("/shifts", { expect: "2xx" }),
+    "Shift",
+  );
 }
 
 /** GET /calendars — break calendars. Any signed-in person. */
 export async function listCalendars(): Promise<BreakCalendar[]> {
-  return assertList(await request<unknown>("/calendars", { expect: "2xx" }), "Calendar");
+  return assertList(
+    await request<unknown>("/calendars", { expect: "2xx" }),
+    "Calendar",
+  );
 }
 
 /** GET /lines — named groups for the TV. Any signed-in person or kiosk. */
 export async function listLines(): Promise<Line[]> {
-  return assertList(await request<unknown>("/lines", { expect: "2xx" }), "Line");
+  return assertList(
+    await request<unknown>("/lines", { expect: "2xx" }),
+    "Line",
+  );
 }
 
 /** GET /channels?station= — instruction text. A kiosk is forced to its own station. */
 export async function listChannels(station?: string): Promise<Channel[]> {
   const query = station ? `?station=${encodeURIComponent(station)}` : "";
-  return assertList(await request<unknown>(`/channels${query}`, { expect: "2xx" }), "Channel");
+  return assertList(
+    await request<unknown>(`/channels${query}`, { expect: "2xx" }),
+    "Channel",
+  );
 }
 
 /** GET /queues/:id/responders — assigned people and who is on duty. No email. */
-export async function listQueueResponders(queueId: string): Promise<Responder[]> {
+export async function listQueueResponders(
+  queueId: string,
+): Promise<Responder[]> {
   return assertList(
-    await request<unknown>(`/queues/${encodeURIComponent(queueId)}/responders`, { expect: "2xx" }),
+    await request<unknown>(
+      `/queues/${encodeURIComponent(queueId)}/responders`,
+      { expect: "2xx" },
+    ),
     "Responder",
   );
 }
 
 /** POST /auth/kiosk — redeems a one-time pairing code and sets `sfiq_session`. */
-export async function redeemKiosk(code: string): Promise<{ stationId: string }> {
+export async function redeemKiosk(
+  code: string,
+): Promise<{ stationId: string }> {
   const body = await request<unknown>("/auth/kiosk", {
     method: "POST",
     body: { code },
@@ -234,7 +260,11 @@ export async function redeemKiosk(code: string): Promise<{ stationId: string }> 
     typeof (body as { stationId?: unknown }).stationId !== "string" ||
     (body as { stationId: string }).stationId === ""
   ) {
-    throw new ApiError(200, "bad_response", "Pairing response had no stationId.");
+    throw new ApiError(
+      200,
+      "bad_response",
+      "Pairing response had no stationId.",
+    );
   }
   return { stationId: (body as { stationId: string }).stationId };
 }
@@ -244,7 +274,9 @@ export async function createTicket(body: CreateTicketBody): Promise<Ticket> {
   return request<Ticket>("/tickets", { method: "POST", body, expect: 201 });
 }
 
-export async function listTickets(query: TicketListQuery = {}): Promise<Ticket[]> {
+export async function listTickets(
+  query: TicketListQuery = {},
+): Promise<Ticket[]> {
   const path = `/tickets${queryString({
     queue: query.queue,
     station: query.station,
@@ -254,7 +286,10 @@ export async function listTickets(query: TicketListQuery = {}): Promise<Ticket[]
 }
 
 /** POST /tickets/:id/actions — 200 ticket, 409 invalid transition, 422 missing fields. */
-export function actOnTicket(id: string, command: TicketCommand): Promise<Ticket> {
+export function actOnTicket(
+  id: string,
+  command: TicketCommand,
+): Promise<Ticket> {
   return request<Ticket>(`/tickets/${encodeURIComponent(id)}/actions`, {
     method: "POST",
     body: command,
@@ -278,7 +313,9 @@ export function testAndon(id: string): Promise<void> {
 }
 
 /** Same-origin SSE URL. EventSource sends the session cookie by itself. */
-export function streamUrl(filter: { station?: string; queue?: string } = {}): string {
+export function streamUrl(
+  filter: { station?: string; queue?: string } = {},
+): string {
   return `${API_BASE}/stream${queryString({
     station: filter.station,
     queue: filter.queue,
@@ -297,13 +334,24 @@ export function adminPath(resource: AdminResource, id?: string): string {
 export type AdminRecord = AdminResource;
 
 export async function adminList<T>(resource: AdminRecord): Promise<T[]> {
-  return assertList(await request<unknown>(`/admin/${resource}`, { expect: "2xx" }), resource);
+  return assertList(
+    await request<unknown>(`/admin/${resource}`, { expect: "2xx" }),
+    resource,
+  );
 }
 
 /** POST a new document (201) or PUT the full document (200). The server sets id and updatedAt. */
-export function adminSave<T>(resource: AdminRecord, id: string, body: unknown): Promise<T> {
+export function adminSave<T>(
+  resource: AdminRecord,
+  id: string,
+  body: unknown,
+): Promise<T> {
   if (id === "") {
-    return request<T>(`/admin/${resource}`, { method: "POST", body, expect: 201 });
+    return request<T>(`/admin/${resource}`, {
+      method: "POST",
+      body,
+      expect: 201,
+    });
   }
   return request<T>(`/admin/${resource}/${encodeURIComponent(id)}`, {
     method: "PUT",
@@ -312,7 +360,10 @@ export function adminSave<T>(resource: AdminRecord, id: string, body: unknown): 
   });
 }
 
-export async function adminDelete(resource: AdminRecord, id: string): Promise<void> {
+export async function adminDelete(
+  resource: AdminRecord,
+  id: string,
+): Promise<void> {
   await request<unknown>(`/admin/${resource}/${encodeURIComponent(id)}`, {
     method: "DELETE",
     expect: "2xx",
@@ -320,10 +371,15 @@ export async function adminDelete(resource: AdminRecord, id: string): Promise<vo
 }
 
 /** GET /admin/audit?collection=&id= — newest first. Admin only. */
-export async function listAudit(collection: string, id: string): Promise<AuditEntry[]> {
+export async function listAudit(
+  collection: string,
+  id: string,
+): Promise<AuditEntry[]> {
   const query = new URLSearchParams({ collection, id });
   return assertList(
-    await request<unknown>(`/admin/audit?${query.toString()}`, { expect: "2xx" }),
+    await request<unknown>(`/admin/audit?${query.toString()}`, {
+      expect: "2xx",
+    }),
     "Audit",
   );
 }
@@ -332,7 +388,10 @@ export type UserName = { id: string; name: string };
 
 /** GET /users — id and name only (any signed-in person). Added by Claude for the board. */
 export async function listUserNames(): Promise<UserName[]> {
-  return assertList(await request<unknown>("/users", { expect: "2xx" }), "User");
+  return assertList(
+    await request<unknown>("/users", { expect: "2xx" }),
+    "User",
+  );
 }
 
 export type Pairing = { code: string; expiresAt: string; url: string };
@@ -356,7 +415,8 @@ export type Timer = {
   notGoodReasons: string[];
 };
 
-export type TimerRunStatus = "running" | "paused" | "completed" | "cancelled" | "imported";
+export type TimerRunStatus =
+  "running" | "paused" | "completed" | "cancelled" | "imported";
 
 export type TimerRun = {
   id: string;
@@ -379,32 +439,66 @@ export type TimerRun = {
   wallSeconds: number;
 };
 
-export type TimerRunCommand = { action: "pause" | "resume" | "complete" | "cancel"; good?: boolean; reason?: string };
+export type TimerRunCommand = {
+  action: "pause" | "resume" | "complete" | "cancel";
+  good?: boolean;
+  reason?: string;
+};
 
 /** GET /timers?station= — active timers usable at a station (kiosks: their own). */
 export async function listTimers(station?: string): Promise<Timer[]> {
-  return assertList(await request<unknown>(`/timers${queryString({ station })}`, { expect: "2xx" }), "Timer");
+  return assertList(
+    await request<unknown>(`/timers${queryString({ station })}`, {
+      expect: "2xx",
+    }),
+    "Timer",
+  );
 }
 
 /** GET /timer-runs?station= — running and paused runs. */
 export async function listOpenRuns(station?: string): Promise<TimerRun[]> {
-  return assertList(await request<unknown>(`/timer-runs${queryString({ station })}`, { expect: "2xx" }), "TimerRun");
+  return assertList(
+    await request<unknown>(`/timer-runs${queryString({ station })}`, {
+      expect: "2xx",
+    }),
+    "TimerRun",
+  );
 }
 
 /** POST /timer-runs — 201; 409 timer_busy (that timer already runs a lot here); 422 lot_required. */
-export function startRun(body: { timerId: string; stationId: string; lot: string }): Promise<TimerRun> {
-  return request<TimerRun>("/timer-runs", { method: "POST", body, expect: 201 });
+export function startRun(body: {
+  timerId: string;
+  stationId: string;
+  lot: string;
+}): Promise<TimerRun> {
+  return request<TimerRun>("/timer-runs", {
+    method: "POST",
+    body,
+    expect: 201,
+  });
 }
 
 /** POST /timer-runs/:id/actions — 422 reason_required when completing "not good" without a reason. */
-export function actOnRun(id: string, command: TimerRunCommand): Promise<TimerRun> {
-  return request<TimerRun>(`/timer-runs/${encodeURIComponent(id)}/actions`, { method: "POST", body: command, expect: 200 });
+export function actOnRun(
+  id: string,
+  command: TimerRunCommand,
+): Promise<TimerRun> {
+  return request<TimerRun>(`/timer-runs/${encodeURIComponent(id)}/actions`, {
+    method: "POST",
+    body: command,
+    expect: 200,
+  });
 }
 
 /** POST /admin/users/:id/login-code — break-glass sign-in code when email is down (admin only, audited). */
-export function issueLoginCode(userId: string): Promise<{ code: string; expiresAt: string }> {
-  return request<{ code: string; expiresAt: string }>(`/admin/users/${encodeURIComponent(userId)}/login-code`, {
-    method: "POST",
-    expect: 200,
-  });
+export function issueLoginCode(
+  userId: string,
+): Promise<{ code: string; expiresAt: string }> {
+  return request<{ code: string; expiresAt: string }>(
+    `/admin/users/${encodeURIComponent(userId)}/login-code`,
+    {
+      method: "POST",
+      expect: 200,
+    },
+  );
 }

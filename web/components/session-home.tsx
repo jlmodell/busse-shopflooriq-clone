@@ -87,8 +87,14 @@ export function SessionHome() {
             <Field label="Name" value={session.user.name || "—"} />
             <Field label="Email" value={session.user.email} />
             <Field label="Id" value={session.user.id} />
-            <Field label="Roles" value={session.user.roles.join(", ") || "none"} />
-            <Field label="Queues" value={session.user.queueIds.join(", ") || "none"} />
+            <Field
+              label="Roles"
+              value={session.user.roles.join(", ") || "none"}
+            />
+            <Field
+              label="Queues"
+              value={session.user.queueIds.join(", ") || "none"}
+            />
             <Field label="Active" value={session.user.active ? "yes" : "no"} />
           </dl>
         ) : null}

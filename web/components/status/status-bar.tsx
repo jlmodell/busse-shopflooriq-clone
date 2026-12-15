@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api/client";
 import { formatAge, type StatusItem } from "@/lib/status/status";
+import { plantTime } from "@/lib/settings/settings";
 
 type Status = { working: StatusItem[]; waiting: StatusItem[] };
 
@@ -49,7 +50,7 @@ export function StatusBar({ compact = false }: { compact?: boolean }) {
         <span
           key={w.ticketId}
           className={chip}
-          title={`${w.status} since ${new Date(w.since).toLocaleTimeString()}`}
+          title={`${w.status} since ${plantTime(w.since)}`}
         >
           <Dot color={w.color} />
           <b>{w.person || "Someone"}</b>

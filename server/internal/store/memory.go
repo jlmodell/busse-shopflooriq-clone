@@ -104,7 +104,7 @@ func NewMemory() *Store {
 		Pairings: newMem[pairingT](), Queues: newMem[queueT](), Stations: newMem[stationT](),
 		Andons: newMem[andonT](), Tickets: newMem[ticketT](), TicketEvents: newMem[eventT](),
 		Notifications: newMem[notifT](), Shifts: newMem[shiftT](), Calendars: newMem[calT](),
-		Timers: newMem[timerT](), TimerRuns: newMem[runT](), Lines: newMem[lineT](), Channels: newMem[chanT](), Audit: newMem[auditT](), Outbox: newMem[outboxT](), Groups: newMem[groupT](), Attachments: newMem[attachT](),
+		Timers: newMem[timerT](), TimerRuns: newMem[runT](), Lines: newMem[lineT](), Channels: newMem[chanT](), Audit: newMem[auditT](), Outbox: newMem[outboxT](), Groups: newMem[groupT](), Attachments: newMem[attachT](), Settings: newMem[settingsT](),
 		Close: func(context.Context) error { return nil },
 	}
 }

@@ -50,21 +50,10 @@ export const API_ERROR = {
 } as const;
 
 export type TicketStatus =
-  | "waiting"
-  | "accepted"
-  | "started"
-  | "completed"
-  | "rejected"
-  | "cancelled";
+  "waiting" | "accepted" | "started" | "completed" | "rejected" | "cancelled";
 
 export type TicketAction =
-  | "accept"
-  | "start"
-  | "complete"
-  | "reject"
-  | "cancel"
-  | "transfer"
-  | "pickup";
+  "accept" | "start" | "complete" | "reject" | "cancel" | "transfer" | "pickup";
 
 /** Open filter from §4: waiting, accepted, or started. */
 export type TicketListStatus = TicketStatus | "open";
@@ -87,7 +76,14 @@ export type Ticket = {
   /** "sfiq" on imported history. Live tickets omit it. */
   source?: string;
   /** Photos and documents (POST /tickets/:id/files). */
-  files?: { id: string; name: string; type: string; size: number; by: string; at: string }[];
+  files?: {
+    id: string;
+    name: string;
+    type: string;
+    size: number;
+    by: string;
+    at: string;
+  }[];
 };
 
 /**
@@ -132,6 +128,14 @@ export type User = {
   roles: string[];
   active: boolean;
   queueIds: string[];
+  department?: string;
+  title?: string;
+  managerId?: string;
+  phone?: string;
+  /** Shift this person works; hunt groups skip them when off shift. */
+  shiftId?: string;
+  /** Vacation/out: skipped like off-shift. */
+  away?: boolean;
   sfiqId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -289,6 +293,7 @@ export const ADMIN_RESOURCES = [
   "channels",
   "shifts",
   "calendars",
+  "groups",
 ] as const;
 
 export type AdminResource = (typeof ADMIN_RESOURCES)[number];
@@ -309,3 +314,19 @@ export function isUser(value: unknown): value is User {
     user.queueIds.every((id) => typeof id === "string")
   );
 }
+
+export type HuntGroup = {
+  id: string;
+  name: string;
+  memberIds: string[];
+  emails: string[];
+  strategy: "all" | "first-available" | string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PlantSettings = {
+  plantName: string;
+  timeZone: string;
+  updatedAt?: string;
+};

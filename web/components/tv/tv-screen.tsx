@@ -15,7 +15,14 @@ import {
   me,
   streamUrl,
 } from "@/lib/api/client";
-import { ApiError, type Andon, type Line, type Queue, type Station, type Ticket } from "@/lib/api/types";
+import {
+  ApiError,
+  type Andon,
+  type Line,
+  type Queue,
+  type Station,
+  type Ticket,
+} from "@/lib/api/types";
 import { statusLabel, ticketAge } from "@/lib/kiosk/board";
 import {
   applyTvTicket,
@@ -25,6 +32,7 @@ import {
   stationGroups,
   stationLamp,
 } from "@/lib/tv/board";
+import { plantTimeZone } from "@/lib/settings/settings";
 
 const POLL_MS = 5000;
 
@@ -33,7 +41,14 @@ type View =
   | { kind: "signedOut" }
   | { kind: "kiosk" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; stations: Station[]; queues: Queue[]; tickets: Ticket[]; andons: Andon[]; lines: Line[] };
+  | {
+      kind: "ready";
+      stations: Station[];
+      queues: Queue[];
+      tickets: Ticket[];
+      andons: Andon[];
+      lines: Line[];
+    };
 
 type LinkState = "connecting" | "live" | "polling";
 
@@ -65,7 +80,11 @@ function isAndon(value: unknown): value is Andon {
 }
 
 function clockFace(now: Date): string {
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now);
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: plantTimeZone(),
+  }).format(now);
 }
 
 export function TvScreen() {
@@ -86,7 +105,9 @@ export function TvScreen() {
       .then(async (session) => {
         if (!session.user) {
           if (!cancelled) {
-            setView(session.stationId ? { kind: "kiosk" } : { kind: "signedOut" });
+            setView(
+              session.stationId ? { kind: "kiosk" } : { kind: "signedOut" },
+            );
           }
           return;
         }
@@ -109,7 +130,10 @@ export function TvScreen() {
           setView({ kind: "signedOut" });
           return;
         }
-        setView({ kind: "error", message: errorMessage(err, "Could not load the floor.") });
+        setView({
+          kind: "error",
+          message: errorMessage(err, "Could not load the floor."),
+        });
       });
     return () => {
       cancelled = true;
@@ -128,13 +152,20 @@ export function TvScreen() {
     setLink("connecting");
 
     const refresh = () => {
-      Promise.all([listTickets({ status: "open" }), listAndons(), listStations(), listLines().catch(() => [] as Line[])])
+      Promise.all([
+        listTickets({ status: "open" }),
+        listAndons(),
+        listStations(),
+        listLines().catch(() => [] as Line[]),
+      ])
         .then(([tickets, andons, stations, lines]) => {
           if (closed) {
             return;
           }
           setView((current) =>
-            current.kind === "ready" ? { ...current, tickets, andons, stations, lines } : current,
+            current.kind === "ready"
+              ? { ...current, tickets, andons, stations, lines }
+              : current,
           );
         })
         .catch(() => {
@@ -177,7 +208,9 @@ export function TvScreen() {
         return;
       }
       setView((current) =>
-        current.kind === "ready" ? { ...current, tickets: applyTvTicket(current.tickets, parsed) } : current,
+        current.kind === "ready"
+          ? { ...current, tickets: applyTvTicket(current.tickets, parsed) }
+          : current,
       );
     };
 
@@ -246,7 +279,10 @@ export function TvScreen() {
       <Shell>
         <h1 className="tv-title">Floor</h1>
         <p className="tv-line">Sign in to show the floor.</p>
-        <Link href="/login" className="kiosk-primary mt-6 inline-flex items-center">
+        <Link
+          href="/login"
+          className="kiosk-primary mt-6 inline-flex items-center"
+        >
           Sign in
         </Link>
       </Shell>
@@ -257,8 +293,14 @@ export function TvScreen() {
     return (
       <Shell>
         <h1 className="tv-title">Floor</h1>
-        <p className="tv-line">This screen needs a person sign-in. A station tablet only sees itself.</p>
-        <button type="button" onClick={() => void leave()} className="kiosk-secondary mt-6">
+        <p className="tv-line">
+          This screen needs a person sign-in. A station tablet only sees itself.
+        </p>
+        <button
+          type="button"
+          onClick={() => void leave()}
+          className="kiosk-secondary mt-6"
+        >
           Sign out
         </button>
       </Shell>
@@ -272,7 +314,11 @@ export function TvScreen() {
         <p role="alert" className="alert-bad text-2xl font-semibold">
           {view.message}
         </p>
-        <button type="button" onClick={() => setReload((n) => n + 1)} className="kiosk-primary mt-6">
+        <button
+          type="button"
+          onClick={() => setReload((n) => n + 1)}
+          className="kiosk-primary mt-6"
+        >
           Try again
         </button>
       </Shell>
@@ -281,7 +327,8 @@ export function TvScreen() {
 
   const queues = new Map(view.queues.map((queue) => [queue.id, queue.name]));
   const groups = stationGroups(view.stations, view.lines);
-  const linkWord = link === "live" ? "Live" : link === "polling" ? "Updating" : "Connecting";
+  const linkWord =
+    link === "live" ? "Live" : link === "polling" ? "Updating" : "Connecting";
 
   return (
     <div className="tv-shell">
@@ -300,14 +347,20 @@ export function TvScreen() {
         {groups.map((group) => (
           <section key={group.lineId || "stations"} className="tv-group">
             {lineHeading(group.lineId, view.lines) ? (
-              <h2 className="tv-line">{lineHeading(group.lineId, view.lines)}</h2>
+              <h2 className="tv-line">
+                {lineHeading(group.lineId, view.lines)}
+              </h2>
             ) : null}
             <div className="tv-cards">
               {group.stations.map((station) => {
                 const lamp = stationLamp(station, view.andons, view.tickets);
                 const open = openForStation(view.tickets, station.id);
                 return (
-                  <article key={station.id} className="tv-station" data-lamp={lamp}>
+                  <article
+                    key={station.id}
+                    className="tv-station"
+                    data-lamp={lamp}
+                  >
                     <p className="tv-lamp" data-lamp={lamp}>
                       <i aria-hidden="true" />
                       {lampWord(lamp)}
@@ -320,10 +373,14 @@ export function TvScreen() {
                         <div key={ticket.id} className="tv-ticket">
                           <p>{queues.get(ticket.queueId) ?? "Queue"}</p>
                           <p>{ticket.reason.trim() || "No reason"}</p>
-                          {ticket.status !== "waiting" ? <p>{statusLabel(ticket.status)}</p> : null}
+                          {ticket.status !== "waiting" ? (
+                            <p>{statusLabel(ticket.status)}</p>
+                          ) : null}
                           {ticket.level >= 2 ? <p>Escalated</p> : null}
                           {ticket.level === 1 ? <p>Overdue</p> : null}
-                          <p className="tv-age">{ticketAge(ticket.createdAt, now)}</p>
+                          <p className="tv-age">
+                            {ticketAge(ticket.createdAt, now)}
+                          </p>
                         </div>
                       ))
                     )}
@@ -333,7 +390,9 @@ export function TvScreen() {
             </div>
           </section>
         ))}
-        {view.stations.length === 0 ? <p className="tv-line">No stations yet.</p> : null}
+        {view.stations.length === 0 ? (
+          <p className="tv-line">No stations yet.</p>
+        ) : null}
       </main>
     </div>
   );

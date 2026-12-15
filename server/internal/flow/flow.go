@@ -65,6 +65,7 @@ type Directory struct {
 	Users  []model.User
 	Groups []model.Group
 	Busy   map[string]bool // user id -> working another open request
+	Off    map[string]bool // user id -> off shift or away right now
 }
 
 func (d Directory) userBy(key string) (model.User, bool) {
@@ -197,6 +198,18 @@ func (d Directory) resolveOne(target string, r *Recipients) []string {
 	ppl, err := d.people(target)
 	if err != nil {
 		return []string{err.Error()}
+	}
+	if !strings.EqualFold(kind, "user") && len(d.Off) > 0 {
+		// Skip people who are off shift or away, unless that leaves nobody.
+		var on []model.User
+		for _, u := range ppl {
+			if !d.Off[u.ID] {
+				on = append(on, u)
+			}
+		}
+		if len(on) > 0 {
+			ppl = on
+		}
 	}
 	if strings.EqualFold(kind, "group") {
 		g, _ := d.group(strings.TrimSuffix(arg, "/all"))

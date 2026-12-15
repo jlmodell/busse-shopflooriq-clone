@@ -48,6 +48,7 @@ type Store struct {
 	Outbox        Repo[model.OutboxMessage]
 	Groups        Repo[model.Group]
 	Attachments   Repo[model.Attachment]
+	Settings      Repo[model.Settings]
 	Close         func(context.Context) error
 }
 

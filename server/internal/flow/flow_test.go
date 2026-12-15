@@ -148,3 +148,26 @@ func TestLightColor(t *testing.T) {
 		t.Fatalf("color = %q", c)
 	}
 }
+
+func TestResolveSkipsOffShift(t *testing.T) {
+	d := Directory{
+		Users: []model.User{
+			{ID: "a", Email: "a@x.com", Active: true, Department: "Maint"},
+			{ID: "b", Email: "b@x.com", Active: true, Department: "Maint"},
+		},
+		Off: map[string]bool{"a": true},
+	}
+	rc, _ := d.Resolve([]string{"dept:Maint"})
+	if len(rc.Emails) != 1 || rc.Emails[0] != "b@x.com" {
+		t.Fatalf("got %v", rc.Emails)
+	}
+	d.Off["b"] = true // everyone off: reach them all anyway
+	rc, _ = d.Resolve([]string{"dept:Maint"})
+	if len(rc.Emails) != 2 {
+		t.Fatalf("all off: %v", rc.Emails)
+	}
+	rc, _ = d.Resolve([]string{"user:a@x.com"}) // named person: always
+	if len(rc.Emails) != 1 {
+		t.Fatalf("user: %v", rc.Emails)
+	}
+}

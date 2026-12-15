@@ -57,9 +57,13 @@ export function stationLamp(
   andons: Pick<Andon, "id" | "state" | "stationIds">[],
   tickets: Pick<Ticket, "stationId" | "status" | "level">[],
 ): Lamp {
-  const own = ticketsLamp(tickets.filter((ticket) => ticket.stationId === station.id));
+  const own = ticketsLamp(
+    tickets.filter((ticket) => ticket.stationId === station.id),
+  );
   return andons.reduce((lamp, andon) => {
-    const linked = station.andonIds.includes(andon.id) || andon.stationIds.includes(station.id);
+    const linked =
+      station.andonIds.includes(andon.id) ||
+      andon.stationIds.includes(station.id);
     return linked ? worse(lamp, lampOf(andon.state)) : lamp;
   }, own);
 }
@@ -78,7 +82,10 @@ export function lineHeading(lineId: string, lines: FloorLine[]): string {
 }
 
 /** Stations in line order, then floor order. An empty lineId is one unlabeled group. */
-export function stationGroups(stations: Station[], lines: FloorLine[] = []): StationGroup[] {
+export function stationGroups(
+  stations: Station[],
+  lines: FloorLine[] = [],
+): StationGroup[] {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const rank = (lineId: string): number => {
     const id = lineId.trim();
@@ -100,7 +107,11 @@ export function stationGroups(stations: Station[], lines: FloorLine[] = []): Sta
       const rightName = byId.get(right)?.name ?? right;
       return leftName.localeCompare(rightName) || left.localeCompare(right);
     }
-    return a.order - b.order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    return (
+      a.order - b.order ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id)
+    );
   });
   const groups: StationGroup[] = [];
   for (const station of sorted) {
@@ -121,9 +132,15 @@ export function applyTvTicket(tickets: Ticket[], ticket: Ticket): Ticket[] {
   if (!OPEN_STATUSES.has(ticket.status)) {
     return rest;
   }
-  return [...rest, ticket].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  return [...rest, ticket].sort(
+    (a, b) =>
+      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
 }
 
 export function openForStation(tickets: Ticket[], stationId: string): Ticket[] {
-  return tickets.filter((ticket) => ticket.stationId === stationId && OPEN_STATUSES.has(ticket.status));
+  return tickets.filter(
+    (ticket) =>
+      ticket.stationId === stationId && OPEN_STATUSES.has(ticket.status),
+  );
 }

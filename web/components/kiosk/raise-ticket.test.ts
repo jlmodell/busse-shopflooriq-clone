@@ -58,7 +58,11 @@ test("a quick pick fills the reason and submits once", () => {
   fireEvent.click(call);
   fireEvent.click(call);
   expect(onSubmit).toHaveBeenCalledTimes(1);
-  expect(onSubmit).toHaveBeenCalledWith({ reason: "Missing piece", note: "", files: [] });
+  expect(onSubmit).toHaveBeenCalledWith({
+    reason: "Missing piece",
+    note: "",
+    files: [],
+  });
 });
 
 test("requireConfirm shows the reason before the call", () => {

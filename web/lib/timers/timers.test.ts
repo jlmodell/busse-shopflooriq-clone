@@ -4,7 +4,12 @@ import { applyRun, formatSeconds, previewLot, runningSeconds } from "./timers";
 
 describe("previewLot", () => {
   test("parses ITEM-LOT-QTY[UNIT]", () => {
-    expect(previewLot("9589r1-2330614-20cs")).toEqual({ item: "9589R1", lot: "2330614", qty: 20, unit: "CS" });
+    expect(previewLot("9589r1-2330614-20cs")).toEqual({
+      item: "9589R1",
+      lot: "2330614",
+      qty: 20,
+      unit: "CS",
+    });
     expect(previewLot("977-S230101-11CS")?.lot).toBe("S230101");
   });
   test("returns null for other formats", () => {
@@ -31,14 +36,25 @@ test("formatSeconds", () => {
 });
 
 describe("applyRun", () => {
-  const base = { id: "r1", stationId: "cnv1", status: "running", startedAt: "2026-12-15T14:00:00Z" } as TimerRun;
+  const base = {
+    id: "r1",
+    stationId: "cnv1",
+    status: "running",
+    startedAt: "2026-12-15T14:00:00Z",
+  } as TimerRun;
   test("adds and replaces open runs for this station", () => {
     const one = applyRun([], base, "cnv1");
     expect(one).toHaveLength(1);
-    expect(applyRun(one, { ...base, status: "paused" }, "cnv1")[0]?.status).toBe("paused");
+    expect(
+      applyRun(one, { ...base, status: "paused" }, "cnv1")[0]?.status,
+    ).toBe("paused");
   });
   test("drops completed runs and ignores other stations", () => {
-    expect(applyRun([base], { ...base, status: "completed" }, "cnv1")).toHaveLength(0);
-    expect(applyRun([], { ...base, stationId: "pad1" }, "cnv1")).toHaveLength(0);
+    expect(
+      applyRun([base], { ...base, status: "completed" }, "cnv1"),
+    ).toHaveLength(0);
+    expect(applyRun([], { ...base, stationId: "pad1" }, "cnv1")).toHaveLength(
+      0,
+    );
   });
 });

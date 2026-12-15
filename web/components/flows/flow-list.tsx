@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BusseLogo } from "@/components/busse-logo";
 import { listFlows, problemsOf, type FlowSummary } from "@/lib/flows/flows";
 
 export function FlowList() {
@@ -12,13 +11,9 @@ export function FlowList() {
     listFlows().then(setFlows, (e) => setErr(problemsOf(e)[0]));
   }, []);
   return (
-    <main className="mx-auto flex max-w-4xl flex-col gap-5 p-6">
+    <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-center gap-4">
-        <BusseLogo />
         <div className="mr-auto">
-          <Link href="/admin" className="text-sm underline">
-            ← Admin
-          </Link>
           <h1 className="text-2xl font-medium">Request flows</h1>
           <p className="text-sm text-muted-foreground">
             Who gets called, when it escalates, and what the lights do.
@@ -55,6 +50,6 @@ export function FlowList() {
           </li>
         ))}
       </ul>
-    </main>
+    </div>
   );
 }

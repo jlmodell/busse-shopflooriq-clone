@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { BusseLogo } from "@/components/busse-logo";
 import {
   adminList,
   listCalendars,
@@ -173,9 +172,8 @@ export function FlowEditor({ id }: { id?: string }) {
   ];
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-5 p-6">
+    <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-center gap-4">
-        <BusseLogo />
         <div className="mr-auto">
           <Link href="/admin/flows" className="text-sm underline">
             ← All flows
@@ -702,7 +700,7 @@ export function FlowEditor({ id }: { id?: string }) {
           </aside>
         </div>
       )}
-    </main>
+    </div>
   );
 }
 

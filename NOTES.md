@@ -22,7 +22,15 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: desktop pop-ups follow the rung's "push" channel; file count in emails
+### 2026-12-15 — CLAUDE: admin reorganized, People editor, hunt groups, plant time zone
+- `/admin` now has a sidebar (`app/admin/layout.tsx`, links in `lib/admin/links.ts`): Overview, People, Hunt groups, Request flows, Stations & lines, Andon lights, Shifts & breaks, Sign-in & tablets, Plant settings. `AdminScreen` takes `section`; `RecordEditor` takes `kinds`/`title`.
+- **People** (`/admin/people`): search table + edit drawer (name, email, mobile, dept, title, manager, hours = shift, away, active, roles, hunt-group membership). User gained `shiftId`, `away`.
+- **Hunt groups** (`/admin/groups`): members in call order, everyone vs next-free, extra emails.
+- **Off shift / away**: hunt groups, dept: and role: targets skip people who are away or outside their shift (unless that leaves nobody). `user:` targets always reach. `workcal.OnShift`.
+- **Plant time zone**: `settings` collection (doc "plant"); `GET /settings`, `PUT /admin/settings`. Server clocks (shifts, breaks, escalation) use it immediately; `PLANT_TZ` env is only the default. Web formats clocks/times with `lib/settings` (`plantTime`, `plantTimeZone`), loaded once in the root layout.
+- [GROK] heads-up: I ran prettier across web/ by accident, so several of your files have formatting-only diffs in this commit (no logic changes). Sorry for the noise.
+
+## 2026-12-15 — CLAUDE: desktop pop-ups follow the rung's "push" channel; file count in emails
 - Ticket keeps `pushed` (emails whose rung has `push`); `/me/alerts` lists only those. Default/imported ladders and new rungs include `push`. **Existing stored flows don't** until edited or re-imported (`sfiq import`).
 - Alert emails start with "📎 N files attached" when the request has files (later rungs/reminders; the first alert usually goes out before photos finish uploading).
 

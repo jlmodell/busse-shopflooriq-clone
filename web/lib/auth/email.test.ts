@@ -37,8 +37,14 @@ describe("normalizeEmail", () => {
   });
 
   test("rejects a blank address", () => {
-    expect(normalizeEmail("   ")).toMatchObject({ ok: false, code: "bad_email" });
-    expect(normalizeEmail("<>")).toMatchObject({ ok: false, code: "bad_email" });
+    expect(normalizeEmail("   ")).toMatchObject({
+      ok: false,
+      code: "bad_email",
+    });
+    expect(normalizeEmail("<>")).toMatchObject({
+      ok: false,
+      code: "bad_email",
+    });
   });
 });
 

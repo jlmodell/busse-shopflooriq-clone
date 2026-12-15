@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/acttoken"
@@ -62,6 +63,8 @@ type App struct {
 	Lights Lights // nil = virtual only
 	Ops    Alerter
 	Now    func() time.Time
+
+	tz atomic.Pointer[time.Location] // plant time zone from Settings (nil = Cfg.Loc)
 
 	lightMu  sync.Mutex
 	lightCur map[string]string // andon id -> last state pushed to lights
@@ -548,6 +551,9 @@ func (a *App) FlushOutbox(ctx context.Context) (sent int, err error) {
 }
 
 func (a *App) loc() *time.Location {
+	if l := a.tz.Load(); l != nil {
+		return l
+	}
 	if a.Cfg.Loc != nil {
 		return a.Cfg.Loc
 	}
@@ -574,7 +580,7 @@ func (a *App) directory(ctx context.Context) (flow.Directory, error) {
 			busy[t.AssigneeID] = true
 		}
 	}
-	return flow.Directory{Users: users, Groups: groups, Busy: busy}, nil
+	return flow.Directory{Users: users, Groups: groups, Busy: busy, Off: a.offNow(ctx, users)}, nil
 }
 
 // climb moves t from rung `from` to rung `to` (cumulative: every rung in
@@ -827,11 +833,7 @@ func (a *App) queueClocks(ctx context.Context) (func(model.Queue) escalation.Ela
 	if err != nil {
 		return nil, err
 	}
-	loc := a.Cfg.Loc
-	if loc == nil {
-		loc = time.UTC
-	}
-	base := workcal.Calendar{Loc: loc}
+	base := workcal.Calendar{Loc: a.loc()}
 	for _, s := range shifts {
 		start, err := workcal.ParseHHMM(s.Start)
 		if err != nil {

@@ -1,9 +1,22 @@
 import { describe, expect, test } from "vitest";
-import { clock, dayNumbers, formatBreaks, lineOptions, lines, parseBreaks, seconds, toggleId, unlines } from "./forms";
+import {
+  clock,
+  dayNumbers,
+  formatBreaks,
+  lineOptions,
+  lines,
+  parseBreaks,
+  seconds,
+  toggleId,
+  unlines,
+} from "./forms";
 
 describe("admin form fields", () => {
   test("splits lines and drops blanks", () => {
-    expect(lines(" Hold \n\nMissing piece\r\n")).toEqual(["Hold", "Missing piece"]);
+    expect(lines(" Hold \n\nMissing piece\r\n")).toEqual([
+      "Hold",
+      "Missing piece",
+    ]);
     expect(unlines(["Hold", "Missing piece"])).toBe("Hold\nMissing piece");
     expect(unlines(null)).toBe("");
   });
@@ -37,7 +50,9 @@ describe("admin form fields", () => {
       ],
     });
     expect(parseBreaks("no times")).toEqual({ ok: false, line: "no times" });
-    expect(formatBreaks([{ name: "Lunch", start: "11:45", end: "12:15" }])).toBe("Lunch 11:45 12:15");
+    expect(
+      formatBreaks([{ name: "Lunch", start: "11:45", end: "12:15" }]),
+    ).toBe("Lunch 11:45 12:15");
   });
 });
 
@@ -56,6 +71,9 @@ describe("station line options", () => {
   });
 
   test("keeps an unknown saved line id, labelled with the id", () => {
-    expect(lineOptions(all, "gone-9")[0]).toEqual({ id: "gone-9", label: "gone-9" });
+    expect(lineOptions(all, "gone-9")[0]).toEqual({
+      id: "gone-9",
+      label: "gone-9",
+    });
   });
 });

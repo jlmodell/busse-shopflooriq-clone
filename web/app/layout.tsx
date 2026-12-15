@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Outfit } from "next/font/google";
 import "./globals.css";
+import { PlantTimeZone } from "@/components/plant-time-zone";
 
 const outfit = Outfit({
   subsets: ["latin"],
@@ -40,7 +41,10 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <PlantTimeZone />
+        {children}
+      </body>
     </html>
   );
 }

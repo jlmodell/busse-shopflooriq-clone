@@ -61,3 +61,21 @@ func TestParseHHMM(t *testing.T) {
 		t.Error("expected error")
 	}
 }
+
+func TestOnShift(t *testing.T) {
+	ny, _ := time.LoadLocation("America/New_York")
+	night := Shift{Days: [7]bool{false, true, true, true, true, true, false}, Start: 22 * 60, Duration: 8 * 60} // Mon-Fri 22:00-06:00
+	at := func(s string) time.Time { x, _ := time.ParseInLocation("2006-01-02 15:04", s, ny); return x }
+	cases := map[string]bool{
+		"2026-12-14 23:00": true,  // Monday night
+		"2026-12-15 05:59": true,  // carries past midnight
+		"2026-12-15 06:00": false, // ended
+		"2026-12-15 12:00": false,
+		"2026-12-13 23:00": false, // Sunday
+	}
+	for s, want := range cases {
+		if got := OnShift(night, at(s), ny); got != want {
+			t.Errorf("%s: got %v want %v", s, got, want)
+		}
+	}
+}

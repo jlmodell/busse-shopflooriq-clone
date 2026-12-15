@@ -32,13 +32,17 @@ type User struct {
 	Active   bool     `json:"active" bson:"active"`
 	QueueIDs []string `json:"queueIds" bson:"queueIds"`
 	// People directory (spreadsheet import): drives manager-of / dept / role targets.
-	Department string    `json:"department" bson:"department"`
-	Title      string    `json:"title" bson:"title"`
-	ManagerID  string    `json:"managerId" bson:"managerId"`
-	Phone      string    `json:"phone" bson:"phone"`
-	SfiqID     string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
-	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
+	Department string `json:"department" bson:"department"`
+	Title      string `json:"title" bson:"title"`
+	ManagerID  string `json:"managerId" bson:"managerId"`
+	Phone      string `json:"phone" bson:"phone"`
+	// Hours: the shift this person works. Hunt groups, departments and titles
+	// skip people who are off shift or away (unless nobody else is on).
+	ShiftID   string    `json:"shiftId" bson:"shiftId"`
+	Away      bool      `json:"away" bson:"away"` // vacation / out: skipped like off-shift
+	SfiqID    string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
 }
 
 func (u User) GetID() string { return u.ID }
@@ -377,3 +381,13 @@ type Attachment struct {
 }
 
 func (a Attachment) GetID() string { return a.ID }
+
+// Settings is the plant-wide configuration (one document, ID "plant").
+type Settings struct {
+	ID        string    `json:"-" bson:"_id"`
+	PlantName string    `json:"plantName" bson:"plantName"`
+	TimeZone  string    `json:"timeZone" bson:"timeZone"` // IANA, e.g. America/New_York; every clock, shift and break uses it
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (s Settings) GetID() string { return s.ID }

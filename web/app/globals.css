@@ -341,7 +341,9 @@ html[data-theme="dark"] .busse-logo {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: linear-gradient(180deg, var(--card) 0%, var(--cream) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 1px 1px var(--shadow);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 1px 1px var(--shadow);
   color: var(--navy);
   font-size: 0.84rem;
   font-weight: 500;
@@ -355,7 +357,11 @@ html[data-theme="dark"] .busse-logo {
 }
 .site-nav a[aria-current="page"] {
   border-color: var(--teal-deep);
-  background: linear-gradient(180deg, var(--teal-wash) 0%, color-mix(in srgb, var(--teal) 28%, var(--card)) 100%);
+  background: linear-gradient(
+    180deg,
+    var(--teal-wash) 0%,
+    color-mix(in srgb, var(--teal) 28%, var(--card)) 100%
+  );
   color: var(--fill-ink);
 }
 html[data-theme="dark"] .site-nav a[aria-current="page"] {
@@ -369,7 +375,9 @@ html[data-theme="dark"] .site-nav a[aria-current="page"] {
   border: 1px solid var(--stroke);
   border-radius: 999px;
   background: linear-gradient(180deg, var(--card) 0%, var(--cream) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 1px var(--shadow);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 1px 1px var(--shadow);
   color: var(--navy);
   font-weight: 600;
   cursor: pointer;
@@ -487,7 +495,9 @@ html[data-theme="dark"] .site-nav a[aria-current="page"] {
   border: 1px solid var(--teal-deep);
   border-radius: 999px;
   background: linear-gradient(180deg, #3ec3d2 0%, #0aa3b8 55%, #14a9bd 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 16px rgba(7, 31, 42, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 8px 16px rgba(7, 31, 42, 0.12);
   color: var(--fill-ink);
   font-size: 2rem;
   font-weight: 700;
@@ -509,9 +519,15 @@ html[data-theme="dark"] .site-nav a[aria-current="page"] {
   padding: 16px;
   box-shadow: 0 1px 2px var(--shadow);
 }
-.kiosk-ticket[data-status="waiting"] { border-left-color: #b8860b; }
-.kiosk-ticket[data-status="accepted"] { border-left-color: var(--saved); }
-.kiosk-ticket[data-status="started"] { border-left-color: var(--teal); }
+.kiosk-ticket[data-status="waiting"] {
+  border-left-color: #b8860b;
+}
+.kiosk-ticket[data-status="accepted"] {
+  border-left-color: var(--saved);
+}
+.kiosk-ticket[data-status="started"] {
+  border-left-color: var(--teal);
+}
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -520,10 +536,22 @@ html[data-theme="dark"] .site-nav a[aria-current="page"] {
   border-radius: 999px;
   font-weight: 700;
 }
-.status-pill[data-status="waiting"] { background: var(--check); color: var(--ink); }
-.status-pill[data-status="accepted"] { background: var(--ok); color: var(--ink); }
-.status-pill[data-status="started"] { background: var(--teal-wash); color: var(--ink); }
-.status-pill[data-status="escalated"] { background: var(--bad); color: var(--bad-ink); }
+.status-pill[data-status="waiting"] {
+  background: var(--check);
+  color: var(--ink);
+}
+.status-pill[data-status="accepted"] {
+  background: var(--ok);
+  color: var(--ink);
+}
+.status-pill[data-status="started"] {
+  background: var(--teal-wash);
+  color: var(--ink);
+}
+.status-pill[data-status="escalated"] {
+  background: var(--bad);
+  color: var(--bad-ink);
+}
 .kiosk-secondary,
 .kiosk-chip {
   min-height: 64px;
@@ -550,7 +578,9 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   border: 1px solid var(--teal-deep);
   border-radius: 999px;
   background: linear-gradient(180deg, #3ec3d2 0%, #0aa3b8 55%, #14a9bd 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 16px rgba(7, 31, 42, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 8px 16px rgba(7, 31, 42, 0.12);
   color: var(--fill-ink);
   font-size: 1.75rem;
   font-weight: 700;
@@ -632,9 +662,18 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   background: var(--sand);
   box-shadow: inset 0 0 0 2px var(--stroke);
 }
-.kiosk-lamp[data-state="green"] { background: var(--saved); box-shadow: none; }
-.kiosk-lamp[data-state="yellow"] { background: var(--lamp-amber); box-shadow: none; }
-.kiosk-lamp[data-state="red"] { background: var(--bad-line); box-shadow: none; }
+.kiosk-lamp[data-state="green"] {
+  background: var(--saved);
+  box-shadow: none;
+}
+.kiosk-lamp[data-state="yellow"] {
+  background: var(--lamp-amber);
+  box-shadow: none;
+}
+.kiosk-lamp[data-state="red"] {
+  background: var(--bad-line);
+  box-shadow: none;
+}
 .kiosk-queue-card {
   display: flex;
   flex-direction: column;
@@ -656,7 +695,9 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   color: var(--muted);
 }
 @media (max-width: 900px) {
-  .kiosk-board { grid-template-columns: 1fr; }
+  .kiosk-board {
+    grid-template-columns: 1fr;
+  }
 }
 
 .tv-shell {
@@ -696,9 +737,15 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   font-weight: 560;
   color: var(--navy);
 }
-.tv-live { color: var(--teal-deep); }
-.tv-grid { padding: 20px 28px 36px; }
-.tv-group + .tv-group { margin-top: 20px; }
+.tv-live {
+  color: var(--teal-deep);
+}
+.tv-grid {
+  padding: 20px 28px 36px;
+}
+.tv-group + .tv-group {
+  margin-top: 20px;
+}
 .tv-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
@@ -718,7 +765,9 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   font-size: 3rem;
   color: var(--navy);
 }
-.tv-station[data-lamp="green"] { border-left-color: var(--saved); }
+.tv-station[data-lamp="green"] {
+  border-left-color: var(--saved);
+}
 .tv-station[data-lamp="yellow"] {
   border-left-color: var(--lamp-amber);
   background: var(--check);
@@ -728,7 +777,9 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   background: var(--bad);
   color: var(--bad-ink);
 }
-.tv-station[data-lamp="red"] h2 { color: var(--bad-ink); }
+.tv-station[data-lamp="red"] h2 {
+  color: var(--bad-ink);
+}
 .tv-lamp {
   display: flex;
   align-items: center;
@@ -743,16 +794,38 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   border-radius: 999px;
   background: var(--saved);
 }
-.tv-lamp[data-lamp="yellow"] i { background: var(--lamp-amber); }
-.tv-lamp[data-lamp="red"] i { background: var(--bad-line); }
-.tv-ticket { margin-top: 14px; }
-.tv-age { font-variant-numeric: tabular-nums; }
-.tv-clear { color: var(--saved); }
-.tv-station[data-lamp="red"] .tv-clear { color: inherit; }
-.tv-empty { padding: 28px; max-width: 40rem; }
-.tv-line { margin: 0 0 12px; color: var(--navy); }
+.tv-lamp[data-lamp="yellow"] i {
+  background: var(--lamp-amber);
+}
+.tv-lamp[data-lamp="red"] i {
+  background: var(--bad-line);
+}
+.tv-ticket {
+  margin-top: 14px;
+}
+.tv-age {
+  font-variant-numeric: tabular-nums;
+}
+.tv-clear {
+  color: var(--saved);
+}
+.tv-station[data-lamp="red"] .tv-clear {
+  color: inherit;
+}
+.tv-empty {
+  padding: 28px;
+  max-width: 40rem;
+}
+.tv-line {
+  margin: 0 0 12px;
+  color: var(--navy);
+}
 
 @media (max-width: 720px) {
-  .busse-logo { height: 36px; }
-  h1 { font-size: 2rem; }
+  .busse-logo {
+    height: 36px;
+  }
+  h1 {
+    font-size: 2rem;
+  }
 }

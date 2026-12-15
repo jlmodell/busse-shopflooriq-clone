@@ -85,18 +85,19 @@ describe("queuesForStation", () => {
   const tooling = queue({ id: "tooling", name: "Tooling" });
 
   test("an empty queue list means every queue, by name", () => {
-    expect(queuesForStation({ queueIds: [] }, [tooling, parts, quality]).map((q) => q.id)).toEqual([
-      "parts",
-      "quality",
-      "tooling",
-    ]);
+    expect(
+      queuesForStation({ queueIds: [] }, [tooling, parts, quality]).map(
+        (q) => q.id,
+      ),
+    ).toEqual(["parts", "quality", "tooling"]);
   });
 
   test("keeps the station order and drops unknown ids", () => {
     expect(
-      queuesForStation({ queueIds: ["quality", "missing", "parts"] }, [parts, quality]).map(
-        (q) => q.id,
-      ),
+      queuesForStation({ queueIds: ["quality", "missing", "parts"] }, [
+        parts,
+        quality,
+      ]).map((q) => q.id),
     ).toEqual(["quality", "parts"]);
   });
 });
@@ -106,7 +107,9 @@ describe("queueBlocked and reason", () => {
     const parts = queue({ multipleAllowed: false });
     expect(queueBlocked(parts, [ticket()])).toBe(true);
     expect(queueBlocked(parts, [ticket({ status: "completed" })])).toBe(false);
-    expect(queueBlocked(queue({ multipleAllowed: true }), [ticket()])).toBe(false);
+    expect(queueBlocked(queue({ multipleAllowed: true }), [ticket()])).toBe(
+      false,
+    );
   });
 
   test("reasonRequired rejects a blank reason", () => {
@@ -125,10 +128,20 @@ describe("queueBlocked and reason", () => {
 describe("applyTicketEvent", () => {
   test("adds, replaces, and drops terminal tickets for this station", () => {
     const created = ticket({ id: "t2", createdAt: "2026-12-15T15:05:00Z" });
-    const added = applyTicketEvent([ticket()], "ticket.created", created, "st1");
+    const added = applyTicketEvent(
+      [ticket()],
+      "ticket.created",
+      created,
+      "st1",
+    );
     expect(added.map((item) => item.id)).toEqual(["t1", "t2"]);
 
-    const started = applyTicketEvent(added, "ticket.updated", ticket({ status: "started" }), "st1");
+    const started = applyTicketEvent(
+      added,
+      "ticket.updated",
+      ticket({ status: "started" }),
+      "st1",
+    );
     expect(started.find((item) => item.id === "t1")?.status).toBe("started");
 
     const cancelled = applyTicketEvent(
@@ -143,18 +156,33 @@ describe("applyTicketEvent", () => {
   test("ignores other stations and unknown events", () => {
     const open = [ticket()];
     expect(
-      applyTicketEvent(open, "ticket.created", ticket({ id: "other", stationId: "st2" }), "st1"),
+      applyTicketEvent(
+        open,
+        "ticket.created",
+        ticket({ id: "other", stationId: "st2" }),
+        "st1",
+      ),
     ).toBe(open);
-    expect(applyTicketEvent(open, "andon.changed", ticket({ id: "x" }), "st1")).toBe(open);
+    expect(
+      applyTicketEvent(open, "andon.changed", ticket({ id: "x" }), "st1"),
+    ).toBe(open);
   });
 
   test("open tickets for a queue stay on that card", () => {
     const rows = openTicketsForQueue(
       [
         ticket({ id: "other", queueId: "tooling" }),
-        ticket({ id: "new", queueId: "parts", createdAt: "2026-12-15T15:10:00Z" }),
+        ticket({
+          id: "new",
+          queueId: "parts",
+          createdAt: "2026-12-15T15:10:00Z",
+        }),
         ticket({ id: "done", queueId: "parts", status: "completed" }),
-        ticket({ id: "old", queueId: "parts", createdAt: "2026-12-15T15:00:00Z" }),
+        ticket({
+          id: "old",
+          queueId: "parts",
+          createdAt: "2026-12-15T15:00:00Z",
+        }),
       ],
       "parts",
     );
@@ -204,11 +232,25 @@ describe("station connections", () => {
   test("links andons by station id, andon id, or the station's queues", () => {
     const linked = andonsForStation(station({ andonIds: ["direct"] }), [
       andon({ id: "by-queue", name: "Queue light" }),
-      andon({ id: "by-station", name: "Station light", queueIds: [], stationIds: ["st1"] }),
+      andon({
+        id: "by-station",
+        name: "Station light",
+        queueIds: [],
+        stationIds: ["st1"],
+      }),
       andon({ id: "direct", name: "Direct", queueIds: [], stationIds: [] }),
-      andon({ id: "other", name: "Other line", queueIds: ["tooling"], stationIds: ["st9"] }),
+      andon({
+        id: "other",
+        name: "Other line",
+        queueIds: ["tooling"],
+        stationIds: ["st9"],
+      }),
     ]);
-    expect(linked.map((item) => item.id)).toEqual(["direct", "by-queue", "by-station"]);
+    expect(linked.map((item) => item.id)).toEqual([
+      "direct",
+      "by-queue",
+      "by-station",
+    ]);
   });
 
   test("an empty queue list does not attach every queue andon", () => {
@@ -270,7 +312,12 @@ describe("station connections", () => {
       "st1",
     );
     expect(first.map((channel) => channel.id)).toEqual(["c2"]);
-    const next = applyChannel(first, { id: "c2", name: "Board", body: "Updated", stationIds: ["st1"] });
+    const next = applyChannel(first, {
+      id: "c2",
+      name: "Board",
+      body: "Updated",
+      stationIds: ["st1"],
+    });
     expect(next[0]?.body).toBe("Updated");
   });
 
@@ -282,7 +329,10 @@ describe("station connections", () => {
 
   test("andon.changed replaces the light and keeps the name order", () => {
     const next = applyAndonEvent(
-      [andon({ id: "a", name: "A", state: "green" }), andon({ id: "b", name: "B" })],
+      [
+        andon({ id: "a", name: "A", state: "green" }),
+        andon({ id: "b", name: "B" }),
+      ],
       andon({ id: "b", name: "B", state: "red" }),
     );
     expect(next.find((item) => item.id === "b")?.state).toBe("red");
@@ -304,13 +354,18 @@ describe("SSE frames and floor errors", () => {
   });
 
   test("prefixes 409 and 422", () => {
-    expect(floorError({ status: 409, message: "an open ticket already exists" }, "nope")).toBe(
-      "409: an open ticket already exists",
+    expect(
+      floorError(
+        { status: 409, message: "an open ticket already exists" },
+        "nope",
+      ),
+    ).toBe("409: an open ticket already exists");
+    expect(
+      floorError({ status: 422, message: "reason required" }, "nope"),
+    ).toBe("422: reason required");
+    expect(floorError({ status: 403, message: "forbidden" }, "nope")).toBe(
+      "forbidden",
     );
-    expect(floorError({ status: 422, message: "reason required" }, "nope")).toBe(
-      "422: reason required",
-    );
-    expect(floorError({ status: 403, message: "forbidden" }, "nope")).toBe("forbidden");
     expect(floorError(null, "Could not call.")).toBe("Could not call.");
     expect(statusLabel("waiting")).toBe("Waiting");
   });

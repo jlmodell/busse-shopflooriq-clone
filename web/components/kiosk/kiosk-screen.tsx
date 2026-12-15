@@ -52,6 +52,7 @@ import { TimerPanel } from "@/components/timers/timer-panel";
 import { TicketFiles } from "@/components/files/ticket-files";
 import { uploadFile } from "@/lib/files/files";
 import { StatusBar } from "@/components/status/status-bar";
+import { plantTimeZone } from "@/lib/settings/settings";
 
 const POLL_MS = 5000;
 
@@ -120,11 +121,13 @@ function clockFace(now: Date): { time: string; date: string } {
     time: new Intl.DateTimeFormat(undefined, {
       hour: "numeric",
       minute: "2-digit",
+      timeZone: plantTimeZone(),
     }).format(now),
     date: new Intl.DateTimeFormat(undefined, {
       weekday: "long",
       month: "long",
       day: "numeric",
+      timeZone: plantTimeZone(),
     }).format(now),
   };
 }

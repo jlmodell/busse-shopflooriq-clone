@@ -1,4 +1,12 @@
-import type { Andon, Channel, Queue, Responder, Station, Ticket, TicketStatus } from "@/lib/api/types";
+import type {
+  Andon,
+  Channel,
+  Queue,
+  Responder,
+  Station,
+  Ticket,
+  TicketStatus,
+} from "@/lib/api/types";
 
 /** Statuses the kiosk list shows. Matches `status=open` on GET /tickets. */
 export const OPEN_STATUSES: ReadonlySet<TicketStatus> = new Set([
@@ -60,7 +68,10 @@ export function statusLabel(status: TicketStatus): string {
  * An empty `queueIds` means every queue, matching CreateTicket.
  * Otherwise the station's order is kept and unknown ids are dropped.
  */
-export function queuesForStation(station: Pick<Station, "queueIds">, queues: Queue[]): Queue[] {
+export function queuesForStation(
+  station: Pick<Station, "queueIds">,
+  queues: Queue[],
+): Queue[] {
   if (station.queueIds.length === 0) {
     return [...queues].sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -95,7 +106,9 @@ export function reasonReady(reasonRequired: boolean, reason: string): boolean {
   return reason.trim() !== "";
 }
 
-export function cancelShown(queue: Pick<Queue, "cancelAllowed"> | undefined): boolean {
+export function cancelShown(
+  queue: Pick<Queue, "cancelAllowed"> | undefined,
+): boolean {
   return queue?.cancelAllowed === true;
 }
 
@@ -104,9 +117,15 @@ export function sortOpen(tickets: Ticket[]): Ticket[] {
 }
 
 /** This station's open tickets for one queue, oldest first. */
-export function openTicketsForQueue(tickets: Ticket[], queueId: string): Ticket[] {
+export function openTicketsForQueue(
+  tickets: Ticket[],
+  queueId: string,
+): Ticket[] {
   return sortOpen(
-    tickets.filter((ticket) => ticket.queueId === queueId && OPEN_STATUSES.has(ticket.status)),
+    tickets.filter(
+      (ticket) =>
+        ticket.queueId === queueId && OPEN_STATUSES.has(ticket.status),
+    ),
   );
 }
 
@@ -134,7 +153,9 @@ export function applyTicketEvent(
 }
 
 /** One SSE frame from the hub: `event: <type>\\ndata: <json>`. Comments are null. */
-export function parseSseFrame(frame: string): { event: string; data: string } | null {
+export function parseSseFrame(
+  frame: string,
+): { event: string; data: string } | null {
   let event = "";
   const data: string[] = [];
   for (const line of frame.split(/\r?\n/)) {
@@ -258,12 +279,18 @@ export function dutyRoster(
     }
   }
   return [...acc.values()].sort(
-    (a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    (a, b) =>
+      Number(b.online) - Number(a.online) ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id),
   );
 }
 
 /** Channels whose station list includes this station. */
-export function channelsForStation(channels: Channel[], stationId: string): Channel[] {
+export function channelsForStation(
+  channels: Channel[],
+  stationId: string,
+): Channel[] {
   return channels
     .filter((channel) => channel.stationIds.includes(stationId))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -272,13 +299,17 @@ export function channelsForStation(channels: Channel[], stationId: string): Chan
 /** Replace one channel from a `channel.changed` frame. */
 export function applyChannel(channels: Channel[], next: Channel): Channel[] {
   const rest = channels.filter((channel) => channel.id !== next.id);
-  return [...rest, next].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return [...rest, next].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
 }
 
 /** Replace one andon from an `andon.changed` frame. Unknown ids are added. */
 export function applyAndonEvent(andons: Andon[], next: Andon): Andon[] {
   const rest = andons.filter((andon) => andon.id !== next.id);
-  return [...rest, next].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return [...rest, next].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
 }
 
 /** Prefix 409 and 422 so a floor tablet shows the status, not only the sentence. */

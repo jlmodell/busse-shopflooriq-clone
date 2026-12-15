@@ -1,0 +1,44 @@
+/** Admin sections (sidebar + overview cards). */
+export const ADMIN_LINKS = [
+  { href: "/admin", label: "Overview", blurb: "" },
+  {
+    href: "/admin/people",
+    label: "People",
+    blurb: "Emails, roles, managers, shifts, away",
+  },
+  {
+    href: "/admin/groups",
+    label: "Hunt groups",
+    blurb: "Teams a ladder rung can call",
+  },
+  {
+    href: "/admin/flows",
+    label: "Request flows",
+    blurb: "Buttons, ladders, escalation, lights",
+  },
+  {
+    href: "/admin/stations",
+    label: "Stations & lines",
+    blurb: "Stations, lines, station messages",
+  },
+  {
+    href: "/admin/lights",
+    label: "Andon lights",
+    blurb: "Govee lights: status, test, setup",
+  },
+  {
+    href: "/admin/hours",
+    label: "Shifts & breaks",
+    blurb: "Working hours and break calendars",
+  },
+  {
+    href: "/admin/access",
+    label: "Sign-in & tablets",
+    blurb: "Pair station PCs, sign-in codes when email is down",
+  },
+  {
+    href: "/admin/settings",
+    label: "Plant settings",
+    blurb: "Time zone everything runs on",
+  },
+] as const;

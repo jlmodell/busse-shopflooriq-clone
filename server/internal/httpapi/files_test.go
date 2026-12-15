@@ -124,3 +124,20 @@ func TestDesktopAlertsFollowPushChannel(t *testing.T) {
 		t.Fatal("alert shown without push")
 	}
 }
+
+func TestPlantSettings(t *testing.T) {
+	e := setup(t)
+	admin := e.login("jmodell@busseinc.com")
+	_, st := e.do("GET", "/api/v1/settings", "", admin)
+	if st["timeZone"] == "" {
+		t.Fatalf("default %v", st)
+	}
+	resp, body := e.do("PUT", "/api/v1/admin/settings", `{"plantName":"Busse","timeZone":"Mars/Base"}`, admin)
+	if resp.StatusCode != 400 {
+		t.Fatalf("bad tz %d %v", resp.StatusCode, body)
+	}
+	resp, body = e.do("PUT", "/api/v1/admin/settings", `{"plantName":"Busse","timeZone":"America/Chicago"}`, admin)
+	if resp.StatusCode != 200 || body["timeZone"] != "America/Chicago" || e.a.Loc().String() != "America/Chicago" {
+		t.Fatalf("save %d %v", resp.StatusCode, body)
+	}
+}

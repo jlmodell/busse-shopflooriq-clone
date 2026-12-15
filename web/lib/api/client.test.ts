@@ -64,7 +64,9 @@ describe("auth client", () => {
     expect(calls[0]?.url).toBe("/api/v1/auth/code");
     expect(calls[0]?.init?.method).toBe("POST");
     expect(calls[0]?.init?.credentials).toBe("include");
-    expect(calls[0]?.init?.body).toBe(JSON.stringify({ email: "a@busseinc.com" }));
+    expect(calls[0]?.init?.body).toBe(
+      JSON.stringify({ email: "a@busseinc.com" }),
+    );
   });
 
   test("requestCode rejects a 200 so a non-202 cannot look like success", async () => {
@@ -172,7 +174,11 @@ describe("ticket client", () => {
     };
     const { calls } = installFetch(() => jsonResponse(201, ticket));
     await expect(
-      createTicket({ stationId: "st1", queueId: "parts", reason: "Missing piece" }),
+      createTicket({
+        stationId: "st1",
+        queueId: "parts",
+        reason: "Missing piece",
+      }),
     ).resolves.toEqual(ticket);
     expect(calls[0]?.url).toBe("/api/v1/tickets");
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
@@ -188,10 +194,16 @@ describe("ticket client", () => {
   });
 
   test("redeemKiosk posts the code and requires a stationId", async () => {
-    const { calls } = installFetch(() => jsonResponse(200, { stationId: "st1" }));
-    await expect(redeemKiosk("AB12CD34")).resolves.toEqual({ stationId: "st1" });
+    const { calls } = installFetch(() =>
+      jsonResponse(200, { stationId: "st1" }),
+    );
+    await expect(redeemKiosk("AB12CD34")).resolves.toEqual({
+      stationId: "st1",
+    });
     expect(calls[0]?.url).toBe("/api/v1/auth/kiosk");
-    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ code: "AB12CD34" });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      code: "AB12CD34",
+    });
 
     installFetch(() => jsonResponse(200, {}));
     await expect(redeemKiosk("AB12CD34")).rejects.toMatchObject({

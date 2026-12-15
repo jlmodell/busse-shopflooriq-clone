@@ -1,6 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { Queue, Ticket } from "@/lib/api/types";
-import { actionsFor, applyBoardEvent, isOnline, levelTone, needsInput, queueIdsFor, sortBoard } from "./board";
+import {
+  actionsFor,
+  applyBoardEvent,
+  isOnline,
+  levelTone,
+  needsInput,
+  queueIdsFor,
+  sortBoard,
+} from "./board";
 
 function ticket(over: Partial<Ticket> = {}): Ticket {
   return {
@@ -51,16 +59,26 @@ describe("applyBoardEvent", () => {
     expect(applyBoardEvent([], ticket(), visible)).toHaveLength(1);
   });
   test("ignores tickets in other queues", () => {
-    expect(applyBoardEvent([], ticket({ queueId: "qc" }), visible)).toHaveLength(0);
+    expect(
+      applyBoardEvent([], ticket({ queueId: "qc" }), visible),
+    ).toHaveLength(0);
   });
   test("drops a ticket when it closes", () => {
-    expect(applyBoardEvent([ticket()], ticket({ status: "completed" }), visible)).toHaveLength(0);
+    expect(
+      applyBoardEvent([ticket()], ticket({ status: "completed" }), visible),
+    ).toHaveLength(0);
   });
   test("drops a ticket transferred to a hidden queue", () => {
-    expect(applyBoardEvent([ticket()], ticket({ queueId: "qc" }), visible)).toHaveLength(0);
+    expect(
+      applyBoardEvent([ticket()], ticket({ queueId: "qc" }), visible),
+    ).toHaveLength(0);
   });
   test("replaces an updated ticket instead of duplicating it", () => {
-    const out = applyBoardEvent([ticket()], ticket({ status: "accepted", assigneeId: "u1" }), visible);
+    const out = applyBoardEvent(
+      [ticket()],
+      ticket({ status: "accepted", assigneeId: "u1" }),
+      visible,
+    );
     expect(out).toHaveLength(1);
     expect(out[0]?.status).toBe("accepted");
   });
@@ -68,14 +86,27 @@ describe("applyBoardEvent", () => {
 
 describe("actionsFor", () => {
   test("waiting: accept, reject, transfer, cancel when allowed", () => {
-    expect(actionsFor(ticket(), "u1", true)).toEqual(["accept", "reject", "transfer", "cancel"]);
-    expect(actionsFor(ticket(), "u1", false)).toEqual(["accept", "reject", "transfer"]);
+    expect(actionsFor(ticket(), "u1", true)).toEqual([
+      "accept",
+      "reject",
+      "transfer",
+      "cancel",
+    ]);
+    expect(actionsFor(ticket(), "u1", false)).toEqual([
+      "accept",
+      "reject",
+      "transfer",
+    ]);
   });
   test("accepted by me: start and complete", () => {
-    expect(actionsFor(ticket({ status: "accepted", assigneeId: "u1" }), "u1", false)).toEqual(["start", "complete", "transfer"]);
+    expect(
+      actionsFor(ticket({ status: "accepted", assigneeId: "u1" }), "u1", false),
+    ).toEqual(["start", "complete", "transfer"]);
   });
   test("held by someone else: take over", () => {
-    expect(actionsFor(ticket({ status: "started", assigneeId: "u2" }), "u1", true)).toEqual(["pickup", "transfer"]);
+    expect(
+      actionsFor(ticket({ status: "started", assigneeId: "u2" }), "u1", true),
+    ).toEqual(["pickup", "transfer"]);
   });
   test("closed: nothing", () => {
     expect(actionsFor(ticket({ status: "completed" }), "u1", true)).toEqual([]);
@@ -91,7 +122,12 @@ test("needsInput", () => {
 });
 
 test("levelTone and isOnline", () => {
-  expect([0, 1, 2, 3].map(levelTone)).toEqual(["normal", "overdue", "escalated", "escalated"]);
+  expect([0, 1, 2, 3].map(levelTone)).toEqual([
+    "normal",
+    "overdue",
+    "escalated",
+    "escalated",
+  ]);
   expect(isOnline({ onlineUserIds: ["u1"] }, "u1")).toBe(true);
   expect(isOnline({ onlineUserIds: [] }, "u1")).toBe(false);
 });
