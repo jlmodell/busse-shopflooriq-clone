@@ -6,6 +6,7 @@ require (
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/xuri/excelize/v2 v2.11.1
 	go.mongodb.org/mongo-driver/v2 v2.11.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

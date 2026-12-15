@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -402,6 +403,67 @@ func TestPeopleImportAndGroups(t *testing.T) {
 	resp2, g := e.do("POST", "/api/v1/admin/groups", `{"name":"Warehouse","memberIds":["u-resp"],"strategy":"first-available"}`, admin)
 	if resp2.StatusCode != 201 || g["strategy"] != "first-available" {
 		t.Fatalf("group %d %v", resp2.StatusCode, g)
+	}
+}
+
+func TestFlowYAMLRoundTripSaveAndSimulate(t *testing.T) {
+	e := setup(t)
+	admin := e.login("jmodell@busseinc.com")
+	ctx := context.Background()
+	_ = e.a.Store.Groups.Put(ctx, model.Group{ID: "g1", Name: "Parts", MemberIDs: []string{"u-resp"}})
+	_ = e.a.Store.Stations.Put(ctx, model.Station{ID: "pad1", Name: "Pad Print 1", QueueIDs: []string{"maint"}, Color: "#27AE60"})
+
+	put := func(path, body string) (int, map[string]any) {
+		req := httptest.NewRequest("PUT", path, strings.NewReader(body))
+		req.AddCookie(&http.Cookie{Name: CookieName, Value: admin})
+		resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	bad := "name: Parts Request\nstations: [Pad Prnt 1]\nladder:\n  - at: 0m\n    notify: [group:Partz]\n"
+	code, out := put("/api/v1/admin/flows/parts", bad)
+	if code != 422 || len(out["problems"].([]any)) != 2 {
+		t.Fatalf("bad flow %d %v", code, out)
+	}
+	good := "name: Parts Request\nstations: [CNV1, Pad Print 1]\nrequire: {reason: true, result: false}\nladder:\n  - at: 0m\n    notify: [group:Parts]\n  - at: 20m\n    label: Lead\n    notify: [email:lead@busseinc.com]\n    andon: red\n"
+	code, out = put("/api/v1/admin/flows/parts?dry=true", good)
+	if code != 200 || out["ok"] != true {
+		t.Fatalf("dry %d %v", code, out)
+	}
+	code, out = put("/api/v1/admin/flows/parts", good)
+	if code != 200 {
+		t.Fatalf("save %d %v", code, out)
+	}
+	pad, _ := e.a.Store.Stations.Get(ctx, "pad1")
+	if !slices.Contains(pad.QueueIDs, "parts") {
+		t.Fatalf("Pad Print 1 didn't get the Parts button: %v", pad.QueueIDs)
+	}
+	q, _ := e.a.Store.Queues.Get(ctx, "parts")
+	if len(q.Ladder) != 2 || q.Ladder[1].At != 1200 {
+		t.Fatalf("ladder = %+v", q.Ladder)
+	}
+	// export as YAML
+	req := httptest.NewRequest("GET", "/api/v1/admin/flows/parts/yaml", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: admin})
+	resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	y, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(y), "group:Parts") || !strings.Contains(string(y), "at: 20m") {
+		t.Fatalf("yaml:\n%s", y)
+	}
+	// simulate the saved text for Pad Print 1
+	req = httptest.NewRequest("POST", "/api/v1/admin/flows/simulate?station=pad1", strings.NewReader(string(y)))
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: admin})
+	resp, _ = e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	var sim struct {
+		Timeline []struct {
+			Reaches []string
+			Light   string
+		}
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&sim)
+	if len(sim.Timeline) != 2 || sim.Timeline[0].Light != "#27AE60" || sim.Timeline[1].Light != "#FF0000" || !strings.Contains(sim.Timeline[0].Reaches[0], "Resp") {
+		t.Fatalf("sim = %+v", sim)
 	}
 }
 

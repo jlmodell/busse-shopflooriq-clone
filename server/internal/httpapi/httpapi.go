@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,8 @@ import (
 
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/app"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/flow"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/flowdoc"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/people"
@@ -82,6 +85,12 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Get("/admin/audit", s.listAudit)
 	admin.Post("/admin/users/:id/login-code", s.issueCode)
 	admin.Get("/admin/people.csv", s.peopleCSV)
+	admin.Get("/admin/flows", s.listFlows)
+	admin.Post("/admin/flows/simulate", s.simulateFlow)
+	admin.Get("/admin/flows/:id", s.getFlow)
+	admin.Get("/admin/flows/:id/yaml", s.getFlowYAML)
+	admin.Put("/admin/flows/:id", s.saveFlow)
+	admin.Post("/admin/flows", s.saveFlow)
 	admin.Post("/admin/people/import", s.peopleImport)
 	adminCRUD(admin, "users", func(st *store.Store) store.Repo[model.User] { return st.Users }, s, func(u *model.User) { u.Email = strings.ToLower(strings.TrimSpace(u.Email)) })
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
@@ -487,6 +496,177 @@ func (s *Server) issueCode(c fiber.Ctx) error {
 	}
 	s.audit(c, "users", c.Params("id"), "issue_login_code", nil, nil)
 	return c.JSON(fiber.Map{"code": code, "expiresAt": exp})
+}
+
+// ---------- comms flows (docs/COMMS.md) ----------
+
+func (s *Server) flowEnv(ctx context.Context) (flowdoc.Env, error) {
+	var env flowdoc.Env
+	var err error
+	if env.Stations, err = s.App.Store.Stations.Find(ctx, nil); err != nil {
+		return env, err
+	}
+	sort.Slice(env.Stations, func(i, j int) bool { return env.Stations[i].Order < env.Stations[j].Order })
+	if env.Lines, err = s.App.Store.Lines.Find(ctx, nil); err != nil {
+		return env, err
+	}
+	if env.Calendars, err = s.App.Store.Calendars.Find(ctx, nil); err != nil {
+		return env, err
+	}
+	users, err := s.App.Store.Users.Find(ctx, nil)
+	if err != nil {
+		return env, err
+	}
+	groups, err := s.App.Store.Groups.Find(ctx, nil)
+	if err != nil {
+		return env, err
+	}
+	env.Dir = flow.Directory{Users: users, Groups: groups}
+	return env, nil
+}
+
+func (s *Server) listFlows(c fiber.Ctx) error {
+	qs, err := s.App.Store.Queues.Find(c.Context(), nil)
+	if err != nil {
+		return err
+	}
+	env, err := s.flowEnv(c.Context())
+	if err != nil {
+		return err
+	}
+	out := make([]fiber.Map, 0, len(qs))
+	for _, q := range qs {
+		d := flowdoc.FromQueue(q, env)
+		out = append(out, fiber.Map{"id": q.ID, "name": q.Name, "color": q.Color, "stations": d.Stations, "rungs": len(d.Ladder)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["name"].(string) < out[j]["name"].(string) })
+	return c.JSON(out)
+}
+
+func (s *Server) getFlow(c fiber.Ctx) error {
+	q, err := s.App.Store.Queues.Get(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	env, err := s.flowEnv(c.Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(flowdoc.FromQueue(q, env))
+}
+
+func (s *Server) getFlowYAML(c fiber.Ctx) error {
+	q, err := s.App.Store.Queues.Get(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	env, err := s.flowEnv(c.Context())
+	if err != nil {
+		return err
+	}
+	y, err := flowdoc.Marshal(flowdoc.FromQueue(q, env))
+	if err != nil {
+		return err
+	}
+	c.Set("Content-Type", "text/yaml; charset=utf-8")
+	if c.Query("download") == "true" {
+		c.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.yaml"`, strings.ReplaceAll(strings.ToLower(q.Name), " ", "-")))
+	}
+	return c.Send(y)
+}
+
+// saveFlow: PUT /admin/flows/:id (update) or POST /admin/flows (create). Body
+// is YAML or JSON. ?dry=true validates only. 422 with problems[] when invalid.
+func (s *Server) saveFlow(c fiber.Ctx) error {
+	d, err := flowdoc.Parse(c.Body())
+	if err != nil {
+		return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{"error": "invalid_flow", "message": err.Error(), "problems": []string{err.Error()}})
+	}
+	env, err := s.flowEnv(c.Context())
+	if err != nil {
+		return err
+	}
+	id := c.Params("id")
+	base := model.Queue{ID: model.NewID(), Notify: map[string][]string{}, Escalation: []any{}, OnlineUserIDs: []string{}, CreatedAt: s.App.Now().UTC()}
+	var before *model.Queue
+	if id != "" {
+		q, err := s.App.Store.Queues.Get(c.Context(), id)
+		if err != nil {
+			return err
+		}
+		base, before = q, &q
+	}
+	res, problems := flowdoc.Build(d, base, env)
+	if len(problems) > 0 {
+		return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{"error": "invalid_flow", "message": fmt.Sprintf("%d problem(s)", len(problems)), "problems": problems})
+	}
+	if c.Query("dry") == "true" {
+		return c.JSON(fiber.Map{"ok": true, "flow": flowdoc.FromQueue(res.Queue, env), "stationIds": res.StationIDs})
+	}
+	q := res.Queue
+	q.UpdatedAt = s.App.Now().UTC()
+	if err := s.App.Store.Queues.Put(c.Context(), q); err != nil {
+		return err
+	}
+	// station buttons: add/remove this comm (stations with no list call every queue; leave them)
+	want := map[string]bool{}
+	for _, sid := range res.StationIDs {
+		want[sid] = true
+	}
+	for _, st := range env.Stations {
+		if len(st.QueueIDs) == 0 {
+			continue
+		}
+		has := slices.Contains(st.QueueIDs, q.ID)
+		switch {
+		case want[st.ID] && !has:
+			st.QueueIDs = append(st.QueueIDs, q.ID)
+		case !want[st.ID] && has:
+			st.QueueIDs = slices.DeleteFunc(st.QueueIDs, func(x string) bool { return x == q.ID })
+		default:
+			continue
+		}
+		st.UpdatedAt = q.UpdatedAt
+		if err := s.App.Store.Stations.Put(c.Context(), st); err != nil {
+			return err
+		}
+	}
+	action := "update"
+	if before == nil {
+		action = "create"
+	}
+	s.audit(c, "queues", q.ID, "flow_"+action, before, &q)
+	s.App.RefreshAndons(context.WithoutCancel(c.Context()))
+	env2, _ := s.flowEnv(c.Context())
+	status := http.StatusOK
+	if before == nil {
+		status = http.StatusCreated
+	}
+	return c.Status(status).JSON(fiber.Map{"ok": true, "id": q.ID, "flow": flowdoc.FromQueue(q, env2)})
+}
+
+// simulateFlow: dry-run timeline for a (possibly unsaved) flow body.
+// ?station=<id> picks the requesting station (for its light color).
+func (s *Server) simulateFlow(c fiber.Ctx) error {
+	d, err := flowdoc.Parse(c.Body())
+	if err != nil {
+		return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{"error": "invalid_flow", "message": err.Error(), "problems": []string{err.Error()}})
+	}
+	env, err := s.flowEnv(c.Context())
+	if err != nil {
+		return err
+	}
+	res, problems := flowdoc.Build(d, model.Queue{}, env)
+	var st model.Station
+	for _, x := range env.Stations {
+		if x.ID == c.Query("station") || (c.Query("station") == "" && len(res.StationIDs) > 0 && x.ID == res.StationIDs[0]) {
+			st = x
+		}
+	}
+	if problems == nil {
+		problems = []string{}
+	}
+	return c.JSON(fiber.Map{"station": st.Name, "problems": problems, "timeline": flowdoc.Simulate(res.Queue, st, env.Dir)})
 }
 
 // peopleCSV downloads the people directory (edit in Excel, upload back).
