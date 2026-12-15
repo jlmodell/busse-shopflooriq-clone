@@ -57,6 +57,7 @@ type Ticket struct {
 	RungAt     time.Time `json:"rungAt,omitzero" bson:"rungAt,omitempty"`    // when the current rung (or last repeat ping) fired
 	Reached    []string  `json:"reached,omitempty" bson:"reached,omitempty"` // emails reached so far (cumulative)
 	Files      []FileRef `json:"files,omitempty" bson:"files,omitempty"`     // photos and documents
+	Pushed     []string  `json:"-" bson:"pushed,omitempty"`                  // emails whose rung had desktop pop-ups ("push")
 }
 
 // FileRef points at an attachment stored separately (model.Attachment).

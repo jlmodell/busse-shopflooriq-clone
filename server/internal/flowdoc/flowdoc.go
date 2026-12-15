@@ -267,7 +267,7 @@ func Build(d Doc, base model.Queue, env Env) (Result, []string) {
 		}
 		chans := r.Channels
 		if len(chans) == 0 {
-			chans = []string{"screen", "email"}
+			chans = []string{"screen", "email", "push"}
 		}
 		for _, c := range chans {
 			if !slices.Contains(knownChannels, c) {

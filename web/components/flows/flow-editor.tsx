@@ -541,11 +541,15 @@ export function FlowEditor({ id }: { id?: string }) {
                       >
                         <input
                           type="checkbox"
-                          checked={(r.channels ?? ["screen", "email"]).includes(
-                            c,
-                          )}
+                          checked={(
+                            r.channels ?? ["screen", "email", "push"]
+                          ).includes(c)}
                           onChange={(e) => {
-                            const cur = r.channels ?? ["screen", "email"];
+                            const cur = r.channels ?? [
+                              "screen",
+                              "email",
+                              "push",
+                            ];
                             setRung(i, {
                               channels: e.target.checked
                                 ? [...cur, c]
@@ -575,7 +579,7 @@ export function FlowEditor({ id }: { id?: string }) {
                         at: nextAt(last?.at),
                         label: "",
                         notify: [],
-                        channels: last?.channels ?? ["screen", "email"],
+                        channels: last?.channels ?? ["screen", "email", "push"],
                       },
                     ],
                   });

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 )
 
 func (e *env) upload(path, name string, data []byte, cookie string) (*http.Response, []byte) {
@@ -91,4 +92,35 @@ func between(s, a, b string) string {
 	}
 	s = s[i+len(a):]
 	return s[:strings.Index(s, b)]
+}
+
+func TestDesktopAlertsFollowPushChannel(t *testing.T) {
+	e := setup(t)
+	admin := e.login("jmodell@busseinc.com")
+	kiosk := e.kiosk(admin)
+	_ = e.a.Store.Users.Put(t.Context(), model.User{ID: "u-parts", Email: "parts@busseinc.com", Name: "Parts", Active: true})
+	parts := e.login("parts@busseinc.com")
+	_, tok := e.do("POST", "/api/v1/me/desktop-token", "", parts)
+	_, tk := e.do("POST", "/api/v1/tickets", `{"stationId":"cnv1","queueId":"parts","reason":"Missing parts"}`, kiosk)
+	id := tk["id"].(string)
+	bearer := func() string {
+		req := httptest.NewRequest("GET", "/api/v1/me/alerts", nil)
+		req.Header.Set("Authorization", "Bearer "+tok["token"].(string))
+		resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0, FailOnTimeout: false})
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	// default (legacy-derived) ladder includes push
+	waitFor(t, func() bool { return strings.Contains(bearer(), id) })
+	// a rung without push leaves Pushed empty: no pop-up
+	ctx := t.Context()
+	tk2, err := e.a.Store.Tickets.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk2.Pushed = nil
+	_ = e.a.Store.Tickets.Put(ctx, tk2)
+	if strings.Contains(bearer(), id) {
+		t.Fatal("alert shown without push")
+	}
 }

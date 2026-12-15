@@ -22,7 +22,11 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: ladder editor (/admin/flows)
+### 2026-12-15 — CLAUDE: desktop pop-ups follow the rung's "push" channel; file count in emails
+- Ticket keeps `pushed` (emails whose rung has `push`); `/me/alerts` lists only those. Default/imported ladders and new rungs include `push`. **Existing stored flows don't** until edited or re-imported (`sfiq import`).
+- Alert emails start with "📎 N files attached" when the request has files (later rungs/reminders; the first alert usually goes out before photos finish uploading).
+
+## 2026-12-15 — CLAUDE: ladder editor (/admin/flows)
 - `/admin/flows` list + `/admin/flows/[id]` editor (`new` creates). Form covers everything in the YAML: basics, stations/lines, reasons/results, ladder rungs (time, label, notify targets via picker — hunt group / whole group / person / dept / title / manager-of, channels, light color), stop-on, re-ping, calendar, jump-the-rung. Live preview via /admin/flows/simulate; YAML tab edits the same flow as text. Server problems shown inline (e.g. "no manager on file" until the people sheet has managers).
 - Built general for document routing later (stop on complete = approval chain).
 - Kiosk picker now has the logo + Home (Jeff: no way back from it).

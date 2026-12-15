@@ -466,6 +466,16 @@ func (a *App) notifyOne(ctx context.Context, t model.Ticket, q model.Queue, st m
 	if reminder {
 		msg.Subject = "[Reminder] " + msg.Subject
 	}
+	if n := len(t.Files); n > 0 {
+		note := fmt.Sprintf("📎 %d file%s attached — open the request to see them.", n, map[bool]string{true: "", false: "s"}[n == 1])
+		msg.Text = note + "\n\n" + msg.Text
+		if i := strings.Index(msg.HTML, "<body"); i >= 0 {
+			if j := strings.Index(msg.HTML[i:], ">"); j >= 0 {
+				k := i + j + 1
+				msg.HTML = msg.HTML[:k] + "<p>" + html.EscapeString(note) + "</p>" + msg.HTML[k:]
+			}
+		}
+	}
 	if link := a.ActLink(t.ID, addr); link != "" {
 		msg.Text = "Accept / On my way / Pass it on (no sign-in):\n" + link + "\n\n" + msg.Text
 		btn := `<p style="margin:16px 0"><a href="` + html.EscapeString(link) + `" style="background:#0b6e6e;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-family:Arial,sans-serif">Accept / On my way</a></p>`
@@ -605,6 +615,13 @@ func (a *App) climb(t *model.Ticket, q model.Queue, dir flow.Directory, from, to
 				fresh = rc.Emails
 			}
 			out = append(out, batch{level: l, emails: fresh, channels: ladder[l].Channels})
+			if slices.Contains(ladder[l].Channels, "push") {
+				for _, e := range rc.Emails {
+					if !slices.Contains(t.Pushed, e) {
+						t.Pushed = append(t.Pushed, e)
+					}
+				}
+			}
 		}
 	}
 	if to >= 0 {
@@ -618,8 +635,8 @@ func (a *App) climb(t *model.Ticket, q model.Queue, dir flow.Directory, from, to
 				a.notify(ctx, snapshot, q, st, b.level, b.emails, b.reminder)
 			}
 			for _, ch := range b.channels {
-				if ch != "email" && ch != "screen" && len(b.emails) > 0 {
-					// push / sms / call / teams aren't wired yet (provider TBD); record it.
+				if ch != "email" && ch != "screen" && ch != "push" && len(b.emails) > 0 {
+					// push = desktop app polls /me/alerts. sms / call / teams aren't wired yet (provider TBD); record it.
 					_ = a.Store.Notifications.Put(ctx, model.NotificationLog{ID: model.NewID(), TicketID: snapshot.ID, Level: b.level,
 						To: b.emails, Subject: ch, Error: "channel not configured yet", At: a.now()})
 				}
@@ -1180,7 +1197,7 @@ func (a *App) MyAlerts(ctx context.Context, p Principal) ([]Alert, error) {
 			continue
 		}
 		hit := false
-		for _, e := range t.Reached {
+		for _, e := range t.Pushed { // only rungs with desktop pop-ups
 			if strings.EqualFold(e, me) {
 				hit = true
 				break

@@ -74,7 +74,7 @@ export function blankFlow(): Flow {
         at: "0m",
         label: "New request",
         notify: [],
-        channels: ["screen", "email"],
+        channels: ["screen", "email", "push"],
       },
     ],
   };

@@ -35,13 +35,13 @@ func Ladder(q model.Queue) []model.Rung {
 		}
 		return out
 	}
-	r := []model.Rung{{At: 0, Label: "New request", Notify: email("0"), Channels: []string{"screen", "email"}}}
+	r := []model.Rung{{At: 0, Label: "New request", Notify: email("0"), Channels: []string{"screen", "email", "push"}}}
 	warn := q.WaitingWarnAfter
 	if warn > 0 {
-		r = append(r, model.Rung{At: warn, Label: "Overdue", Notify: email("1"), Channels: []string{"screen", "email"}})
+		r = append(r, model.Rung{At: warn, Label: "Overdue", Notify: email("1"), Channels: []string{"screen", "email", "push"}})
 	}
 	if esc := EscalateAt(warn, q.AutoEscalateAfter); esc > 0 {
-		r = append(r, model.Rung{At: esc, Label: "Escalated", Notify: email("2"), Channels: []string{"screen", "email"}, Andon: AndonRed})
+		r = append(r, model.Rung{At: esc, Label: "Escalated", Notify: email("2"), Channels: []string{"screen", "email", "push"}, Andon: AndonRed})
 	}
 	return r
 }

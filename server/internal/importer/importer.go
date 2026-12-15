@@ -228,12 +228,12 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 		}
 		r.Groups = append(r.Groups, g)
 		target := "group:" + g.Name
-		ladder := []model.Rung{{At: 0, Label: "New request", Notify: []string{target}, Channels: []string{"screen", "email"}}}
+		ladder := []model.Rung{{At: 0, Label: "New request", Notify: []string{target}, Channels: []string{"screen", "email", "push"}}}
 		if q.WaitingWarnAfter > 0 {
-			ladder = append(ladder, model.Rung{At: q.WaitingWarnAfter, Label: "Overdue", Notify: []string{target}, Channels: []string{"screen", "email"}})
+			ladder = append(ladder, model.Rung{At: q.WaitingWarnAfter, Label: "Overdue", Notify: []string{target}, Channels: []string{"screen", "email", "push"}})
 		}
 		if esc := escalateAt(q.WaitingWarnAfter, q.AutoEscalateAfter); esc > 0 {
-			ladder = append(ladder, model.Rung{At: esc, Label: "Escalated", Notify: []string{target}, Channels: []string{"screen", "email"}, Andon: "red"})
+			ladder = append(ladder, model.Rung{At: esc, Label: "Escalated", Notify: []string{target}, Channels: []string{"screen", "email", "push"}, Andon: "red"})
 		}
 		r.Queues[i].Ladder = ladder
 		r.Queues[i].StopOn = "accept"
