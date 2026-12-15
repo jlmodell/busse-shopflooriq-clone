@@ -123,6 +123,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.9 | Escalation evaluator (pure) + scheduler loop | [CLAUDE] | TODO |
 | 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | TODO |
 | 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | TODO |
+| 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | TODO |
 | 1.12 | Notifier interface + Teams incoming-webhook impl + email fallback | [GROK] | TODO |
 | 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [GROK] | TODO |
 
@@ -365,3 +366,4 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Login = 6-digit email code, `@busseinc.com` only; kiosk tokens for shared tablets | Jeff |
 | 2026-12-15 | Commit directly to `main`, small and frequent | Jeff |
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
+| 2026-12-15 | IT/ops alerts (scheduler stalled, Govee errors/429s, budget near limit, SMTP failures) go to a webhook set by `OPS_WEBHOOK_URL`; Discord format by default (IT already uses it), Teams supported via `OPS_WEBHOOK_KIND=teams`. Separate from floor ticket notifications. Alerts are deduplicated (same alert at most once per 15 min). | Claude (Jeff delegated) |
