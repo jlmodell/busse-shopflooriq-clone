@@ -1,0 +1,21 @@
+# /etc/systemd/system/sfiq.service — Go API server
+[Unit]
+Description=Shop Floor API (sfiq)
+After=network-online.target mongod.service
+Wants=network-online.target
+
+[Service]
+User=sfiq
+Group=sfiq
+WorkingDirectory=/opt/sfiq/server
+# Reads /opt/sfiq/server/.env (SMTP, GOVEE_API_KEY, OPS_WEBHOOK_URL, ADMIN_EMAILS, ...)
+ExecStart=/opt/sfiq/server/sfiq
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

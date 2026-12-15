@@ -149,7 +149,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 3.3 | Metabase dashboards on `ticket_events` | [JEFF] | TODO |
 | 3.4 | **Post-MVP.** Timers: carry over the 8 SFIQ stopwatches (Decorrugation 1–4, Machines, Hand Labor, Parts Prep, Machine Timer — auto-start, floor-stoppable, per-shift display) and add job-time metrics/reporting on their cycle history (~20k cycles in the export). Jeff: intended to track job times, no reporting was ever built. Not needed for MVP. | [GROK] | TODO (post-MVP) |
 | 3.5 | Govee LAN API path | [CLAUDE] | TODO |
-| 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | TODO |
+| 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | REVIEW (files ready, Jeff to run on VM) |
 
 ---
 

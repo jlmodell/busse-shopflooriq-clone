@@ -1,0 +1,23 @@
+# /etc/systemd/system/sfiq-web.service — Next.js front end
+[Unit]
+Description=Shop Floor web (Next.js)
+After=network-online.target sfiq.service
+
+[Service]
+User=sfiq
+Group=sfiq
+WorkingDirectory=/opt/sfiq/web
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=SFIQ_SERVER_URL=http://127.0.0.1:8080
+ExecStart=/usr/bin/npm run start
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/sfiq/web/.next
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
