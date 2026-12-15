@@ -125,7 +125,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | REVIEW |
 | 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | REVIEW |
 | 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | REVIEW |
-| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | TODO |
+| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | DOING |
 | 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [CLAUDE] | REVIEW |
 
 ### Phase 1 — MVP web (`web/`)
