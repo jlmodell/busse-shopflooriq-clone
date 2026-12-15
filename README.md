@@ -1,0 +1,45 @@
+# busse-shopflooriq-clone
+
+In-house replacement for **Shop Floor IQ** (Device IQ), which stops renewing on
+**Jan 16, 2027** and shuts down after a 60-day courtesy period (~mid-March 2027).
+
+Main job: floor stations raise **tickets** (missing parts, missing labels,
+jammed/broken equipment, QC, printer problems) into department **queues**;
+responders accept, work and close them; unanswered tickets **escalate**;
+**Govee** lights act as andons.
+
+See [`docs/SPEC.md`](docs/SPEC.md) for the full feature list.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `server/` | Go + Fiber API, MongoDB, escalation scheduler, Govee client. Ships as one static binary. |
+| `tools/sfiq-export/` | Read-only exporter: pulls config + history + Swagger spec out of Shop Floor IQ before shutdown. |
+| `docs/` | Spec and reference material. |
+| `web/` | Next.js / Tailwind / shadcn front end (coming). |
+
+## Quick start (server)
+
+```bash
+cd server
+cp .env.example .env   # edit values
+go run ./cmd/sfiq
+```
+
+Build a Linux binary for the Proxmox VM:
+
+```bash
+cd server
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/sfiq ./cmd/sfiq
+```
+
+## Export from Shop Floor IQ (do this before Jan 16, 2027)
+
+```bash
+cd tools/sfiq-export
+SFIQ_BASE=https://busse.shopflooriq.com SFIQ_USER=... SFIQ_PASS=... go run . -out ./export
+```
+
+Writes one JSON file per resource plus `swagger.json`. It only issues GET
+requests (plus the login POST).

@@ -1,0 +1,6 @@
+bin/
+.env
+export/
+node_modules/
+.next/
+*.log
