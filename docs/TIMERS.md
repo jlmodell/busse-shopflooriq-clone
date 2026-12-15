@@ -31,6 +31,6 @@ This is **labor time per lot** — the data needed for standard-vs-actual labor 
 - Retire "Machine Timer" (unused since 2022).
 
 Open questions for Jeff:
-1. Do operators scan a barcode for the lot, or type it?
+1. ~~Scan or type?~~ **Answered 2026-12-15: they type it.** → Kiosk shows a large text box with the format hint `ITEM-LOT-QTY` (e.g. `9589R1-2330614-20CS`), upper-cases it, previews the parsed item / lot / qty, and **warns but does not block** when it doesn't match (12% of history doesn't).
 2. Should "not good" ask for a reason / quantity scrapped?
 3. Is "worked time excluding breaks" the number you want reported, or wall-clock?
