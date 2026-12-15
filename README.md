@@ -24,10 +24,11 @@ See [`docs/SPEC.md`](docs/SPEC.md) for the full feature list and [`docs/STYLE.md
 From the repo root:
 
 ```
-dev            # pull, start Go API (in-memory, seeded from tools\sfiq-export\export) + Next.js, open browser
+dev            # pull, start Go API (MongoDB from server\.env) + Next.js, open browser
+dev -Import    # first time / after a new export: load tools\sfiq-export\export into MongoDB, then start
+dev -Mem       # in-memory instead (seeded from the export; resets on restart)
 dev -Restart   # stop both, pull, start both
 dev -ServerOnly  # restart just the Go server after backend changes
-dev -Mongo     # use MongoDB from server\.env instead of in-memory
 dev -Stop      # stop both
 dev -Watch     # start both, then auto-pull every 60 s and restart only what changed
 ```

@@ -3,8 +3,9 @@
   Starts the Go (Fiber) API server and the Next.js web app, each in its own window.
 
 .EXAMPLE
-  .\scripts\dev.ps1                 # in-memory server seeded from tools\sfiq-export\export
-  .\scripts\dev.ps1 -Mongo          # use MongoDB from server\.env instead of -mem
+  .\scripts\dev.ps1                 # MongoDB from server\.env (sessions/data survive restarts)
+  .\scripts\dev.ps1 -Import         # (re)load tools\sfiq-export\export into MongoDB first
+  .\scripts\dev.ps1 -Mem            # in-memory server seeded from the export (data lost on restart)
   .\scripts\dev.ps1 -Restart        # stop both, git pull, start both again
   .\scripts\dev.ps1 -Stop           # stop both
   .\scripts\dev.ps1 -ServerOnly     # just restart the Go server (after backend changes)
@@ -13,7 +14,8 @@
   .\scripts\dev.ps1 -Watch -Interval 30
 #>
 param(
-  [switch]$Mongo,
+  [switch]$Mem,
+  [switch]$Import,
   [switch]$Restart,
   [switch]$Stop,
   [switch]$ServerOnly,
@@ -58,7 +60,7 @@ function Stop-Dev([switch]$ServerOnly) {
 }
 
 function Start-Server {
-  if ($Mongo) {
+  if (-not $Mem) {
     $cmd = "go run ./cmd/sfiq"
   } else {
     if (-not (Test-Path $Export)) { Write-Warning "Export folder not found: $Export (starting empty)"; $cmd = "go run ./cmd/sfiq -mem" }
@@ -89,6 +91,17 @@ if (-not $NoPull) {
   }
 }
 
+if ($Import -and -not $Mem) {
+  if (-not (Test-Path $Export)) { throw "Export folder not found: $Export" }
+  Write-Host "Importing $Export into MongoDB..."
+  Push-Location $Server
+  $env:ADMIN_EMAILS = $AdminEmails
+  go run ./cmd/sfiq import -dir "$Export"
+  $code = $LASTEXITCODE
+  Pop-Location
+  if ($code -ne 0) { throw "import failed (exit $code) - is MongoDB running and MONGO_URI set in server\.env?" }
+}
+
 $old = if (Test-Path $PidFile) { Get-Content $PidFile | ConvertFrom-Json } else { $null }
 $serverPid = Start-Server
 $webPid = if ($ServerOnly -and $old) { $old.web } else { Start-Web }
@@ -97,7 +110,7 @@ $webPid = if ($ServerOnly -and $old) { $old.web } else { Start-Web }
 Write-Host ""
 Write-Host "API:  http://localhost:8080/healthz"
 Write-Host "Web:  http://localhost:3000"
-if (-not $Mongo) { Write-Host "Mode: in-memory (data and sessions reset on server restart)" }
+if ($Mem) { Write-Host "Mode: in-memory (data and sessions reset on server restart)" } else { Write-Host "Mode: MongoDB (see server\.env MONGO_URI / MONGO_DB)" }
 Start-Sleep -Seconds 6
 Start-Process "http://localhost:3000"
 
