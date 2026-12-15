@@ -17,7 +17,7 @@ See [`docs/SPEC.md`](docs/SPEC.md) for the full feature list.
 | `server/` | Go + Fiber API, MongoDB, escalation scheduler, Govee client. Ships as one static binary. |
 | `tools/sfiq-export/` | Read-only exporter: pulls config + history + Swagger spec out of Shop Floor IQ before shutdown. |
 | `docs/` | Spec and reference material. |
-| `web/` | Next.js / Tailwind / shadcn front end (coming). |
+| `web/` | Next.js 15 / Tailwind / shadcn front end. Dev server rewrites `/api/v1` to the Go API. |
 
 ## Quick start (server)
 

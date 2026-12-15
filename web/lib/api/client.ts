@@ -1,0 +1,241 @@
+import {
+  ApiError,
+  isApiErrorBody,
+  isUser,
+  type AdminResource,
+  type Andon,
+  type CreateTicketBody,
+  type Me,
+  type Queue,
+  type Station,
+  type Ticket,
+  type TicketCommand,
+  type TicketListQuery,
+  type User,
+} from "./types";
+
+/** Relative to the Next origin. `next.config.ts` rewrites this to the Go server. */
+export const API_BASE = "/api/v1";
+
+/**
+ * httpOnly session cookie. Requests send it with `credentials: "include"`.
+ * Page script cannot read the value.
+ */
+export const SESSION_COOKIE = "sfiq_session";
+
+export { ApiError } from "./types";
+
+type Expectation = number | "2xx";
+
+async function request<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    expect: Expectation;
+  },
+): Promise<T> {
+  const method = options.method ?? (options.body === undefined ? "GET" : "POST");
+  const headers = new Headers();
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify(options.body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body,
+      credentials: "include",
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Network error";
+    throw new ApiError(0, "network", message);
+  }
+
+  const parsed = await readBody(response);
+  if (!statusOk(response.status, options.expect)) {
+    if (isApiErrorBody(parsed)) {
+      throw new ApiError(response.status, parsed.error, parsed.message);
+    }
+    const message =
+      typeof parsed === "string" && parsed !== ""
+        ? parsed
+        : response.statusText || "Request failed";
+    throw new ApiError(response.status, "http_error", message);
+  }
+  return parsed as T;
+}
+
+function statusOk(status: number, expect: Expectation): boolean {
+  if (expect === "2xx") {
+    return status >= 200 && status < 300;
+  }
+  return status === expect;
+}
+
+async function readBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (text === "") {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function badResponse(message: string): ApiError {
+  return new ApiError(200, "bad_response", message);
+}
+
+function assertUser(value: unknown): User {
+  if (!isUser(value)) {
+    throw badResponse("Sign-in response was not a user.");
+  }
+  return value;
+}
+
+function assertMe(value: unknown): Me {
+  if (typeof value !== "object" || value === null) {
+    throw badResponse("Session response was empty.");
+  }
+  const body = value as Record<string, unknown>;
+  const me: Me = {};
+  if (body.user !== undefined) {
+    me.user = assertUser(body.user);
+  }
+  if (body.stationId !== undefined) {
+    if (typeof body.stationId !== "string" || body.stationId === "") {
+      throw badResponse("Session stationId was not a string.");
+    }
+    me.stationId = body.stationId;
+  }
+  if (me.user === undefined && me.stationId === undefined) {
+    throw badResponse("Session response had neither user nor stationId.");
+  }
+  return me;
+}
+
+function assertList<T>(value: unknown, what: string): T[] {
+  if (!Array.isArray(value)) {
+    throw badResponse(`${what} response was not a list.`);
+  }
+  return value as T[];
+}
+
+function queryString(query: Record<string, string | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  const text = params.toString();
+  return text === "" ? "" : `?${text}`;
+}
+
+export function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof ApiError && err.message !== "" ? err.message : fallback;
+}
+
+/** POST /auth/code — only 202 counts. The body is ignored. */
+export async function requestCode(email: string): Promise<void> {
+  await request<unknown>("/auth/code", {
+    method: "POST",
+    body: { email },
+    expect: 202,
+  });
+}
+
+/** POST /auth/verify — 200 and a user. The response sets `sfiq_session`. */
+export async function verifyCode(email: string, code: string): Promise<User> {
+  const body = await request<unknown>("/auth/verify", {
+    method: "POST",
+    body: { email, code },
+    expect: 200,
+  });
+  return assertUser(body);
+}
+
+export async function logout(): Promise<void> {
+  await request<unknown>("/auth/logout", { method: "POST", expect: "2xx" });
+}
+
+export async function me(): Promise<Me> {
+  const body = await request<unknown>("/me", { expect: 200 });
+  return assertMe(body);
+}
+
+export async function listQueues(): Promise<Queue[]> {
+  return assertList(await request<unknown>("/queues", { expect: "2xx" }), "Queue");
+}
+
+export async function listStations(): Promise<Station[]> {
+  return assertList(
+    await request<unknown>("/stations", { expect: "2xx" }),
+    "Station",
+  );
+}
+
+export async function listAndons(): Promise<Andon[]> {
+  return assertList(await request<unknown>("/andons", { expect: "2xx" }), "Andon");
+}
+
+export async function createTicket(body: CreateTicketBody): Promise<Ticket> {
+  return request<Ticket>("/tickets", { method: "POST", body, expect: "2xx" });
+}
+
+export async function listTickets(query: TicketListQuery = {}): Promise<Ticket[]> {
+  const path = `/tickets${queryString({
+    queue: query.queue,
+    station: query.station,
+    status: query.status,
+  })}`;
+  return assertList(await request<unknown>(path, { expect: "2xx" }), "Ticket");
+}
+
+/** POST /tickets/:id/actions — 200 ticket, 409 invalid transition, 422 missing fields. */
+export function actOnTicket(id: string, command: TicketCommand): Promise<Ticket> {
+  return request<Ticket>(`/tickets/${encodeURIComponent(id)}/actions`, {
+    method: "POST",
+    body: command,
+    expect: 200,
+  });
+}
+
+export function setPresence(queueId: string, online: boolean): Promise<void> {
+  return request<void>(`/queues/${encodeURIComponent(queueId)}/presence`, {
+    method: "POST",
+    body: { online },
+    expect: "2xx",
+  });
+}
+
+export function testAndon(id: string): Promise<void> {
+  return request<void>(`/andons/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    expect: "2xx",
+  });
+}
+
+/** Same-origin SSE URL. EventSource sends the session cookie by itself. */
+export function streamUrl(filter: { station?: string; queue?: string } = {}): string {
+  return `${API_BASE}/stream${queryString({
+    station: filter.station,
+    queue: filter.queue,
+  })}`;
+}
+
+/**
+ * Admin collection path. Verbs and bodies are not specified in §4 yet, so this
+ * does not call the server.
+ */
+export function adminPath(resource: AdminResource, id?: string): string {
+  const base = `${API_BASE}/admin/${resource}`;
+  return id ? `${base}/${encodeURIComponent(id)}` : base;
+}
