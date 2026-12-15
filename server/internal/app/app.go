@@ -109,10 +109,15 @@ func (a *App) RequestCode(ctx context.Context, rawEmail string) error {
 		Subject: "Shop Floor sign-in code: " + code,
 		Text:    fmt.Sprintf("Your sign-in code is %s\n\nIt expires in %d minutes. If you didn't ask for it, ignore this email.\n\n%s", code, int(auth.CodeTTL.Minutes()), a.Cfg.PublicURL),
 	})
-	if err != nil && a.Ops != nil {
-		_, _ = a.Ops.Alert(ctx, "smtp", "login email failed: "+err.Error())
+	if err != nil {
+		slog.Error("login code email failed", "email", email, "err", err)
+		if a.Ops != nil {
+			_, _ = a.Ops.Alert(ctx, "smtp", "login email failed: "+err.Error())
+		}
+		return err
 	}
-	return err
+	slog.Info("login code sent", "email", email)
+	return nil
 }
 
 // userForLogin finds the user, creating admins/auto users when allowed.
