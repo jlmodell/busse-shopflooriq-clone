@@ -19,4 +19,5 @@ type (
 	runT       = model.TimerRun
 	lineT      = model.Line
 	chanT      = model.Channel
+	auditT     = model.AuditEntry
 )

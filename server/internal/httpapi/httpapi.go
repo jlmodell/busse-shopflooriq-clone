@@ -5,10 +5,13 @@ package httpapi
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -68,6 +71,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin := routeMW{v1, []fiber.Handler{s.requireAuth, requireRole(model.RoleAdmin)}}
 	admin.Post("/stations/:id/pair", s.pair)
 	admin.Post("/andons/:id/test", s.testAndon)
+	admin.Get("/admin/audit", s.listAudit)
 	adminCRUD(admin, "users", func(st *store.Store) store.Repo[model.User] { return st.Users }, s, func(u *model.User) { u.Email = strings.ToLower(strings.TrimSpace(u.Email)) })
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
 	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
@@ -452,12 +456,24 @@ func adminCRUD[T stamped](r routeMW, name string, repo func(*store.Store) store.
 			return badRequest("invalid JSON body")
 		}
 		d = withIDAndTimes(d, id, s.App.Now().UTC(), status == http.StatusCreated)
+		var before *T
+		if status != http.StatusCreated {
+			if prev, err := repo(s.App.Store).Get(c.Context(), id); err == nil {
+				before = &prev
+				d = keepCreatedAt(d, prev)
+			}
+		}
 		if normalize != nil {
 			normalize(&d)
 		}
 		if err := repo(s.App.Store).Put(c.Context(), d); err != nil {
 			return err
 		}
+		action := "update"
+		if before == nil {
+			action = "create"
+		}
+		s.audit(c, name, id, action, before, &d)
 		if name == "andons" || name == "stations" || name == "queues" {
 			s.App.RefreshAndons(context.WithoutCancel(c.Context()))
 		}
@@ -474,11 +490,124 @@ func adminCRUD[T stamped](r routeMW, name string, repo func(*store.Store) store.
 		return save(c, c.Params("id"), http.StatusOK)
 	})
 	r.Delete(base+"/:id", func(c fiber.Ctx) error {
+		prev, err := repo(s.App.Store).Get(c.Context(), c.Params("id"))
+		if err != nil {
+			return err
+		}
 		if err := repo(s.App.Store).Delete(c.Context(), c.Params("id")); err != nil {
 			return err
 		}
+		s.audit(c, name, c.Params("id"), "delete", &prev, nil)
 		return c.SendStatus(http.StatusNoContent)
 	})
+}
+
+// audit records an admin change; failures are logged, never block the save.
+func (s *Server) audit(c fiber.Ctx, coll, id, action string, before, after any) {
+	p := principal(c)
+	e := model.AuditEntry{ID: model.NewID(), ActorID: p.ActorID(), Collection: coll, DocID: id, Action: action, At: s.App.Now().UTC(), Changed: []string{}}
+	if p.User != nil {
+		e.ActorEmail = p.User.Email
+	}
+	bm, am := toMap(before), toMap(after)
+	if bm != nil {
+		e.Before = bm
+	}
+	if am != nil {
+		e.After = am
+	}
+	e.Changed = changedFields(bm, am)
+	if err := s.App.Store.Audit.Put(context.WithoutCancel(c.Context()), e); err != nil {
+		slog.Error("audit write failed", "err", err)
+	}
+}
+
+func toMap(v any) map[string]any {
+	if v == nil {
+		return nil
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
+var auditIgnore = map[string]bool{"updatedAt": true, "createdAt": true, "state": true, "lastSentAt": true, "onlineUserIds": true}
+
+func changedFields(before, after map[string]any) []string {
+	keys := map[string]bool{}
+	for k := range before {
+		keys[k] = true
+	}
+	for k := range after {
+		keys[k] = true
+	}
+	out := []string{}
+	for k := range keys {
+		if auditIgnore[k] {
+			continue
+		}
+		bj, _ := json.Marshal(before[k])
+		aj, _ := json.Marshal(after[k])
+		if string(bj) != string(aj) {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// keepCreatedAt carries createdAt over from the stored doc on update.
+func keepCreatedAt[T any](d, prev T) T {
+	switch v := any(&d).(type) {
+	case *model.User:
+		v.CreatedAt = any(prev).(model.User).CreatedAt
+	case *model.Queue:
+		v.CreatedAt = any(prev).(model.Queue).CreatedAt
+	case *model.Station:
+		v.CreatedAt = any(prev).(model.Station).CreatedAt
+	case *model.Andon:
+		v.CreatedAt = any(prev).(model.Andon).CreatedAt
+	case *model.Line:
+		v.CreatedAt = any(prev).(model.Line).CreatedAt
+	case *model.Channel:
+		v.CreatedAt = any(prev).(model.Channel).CreatedAt
+	case *model.Shift:
+		v.CreatedAt = any(prev).(model.Shift).CreatedAt
+	case *model.BreakCalendar:
+		v.CreatedAt = any(prev).(model.BreakCalendar).CreatedAt
+	}
+	return d
+}
+
+// listAudit: newest first, optional ?collection=&id=, max 500.
+func (s *Server) listAudit(c fiber.Ctx) error {
+	f := store.Filter{}
+	if v := c.Query("collection"); v != "" {
+		f["collection"] = []any{v}
+	}
+	if v := c.Query("id"); v != "" {
+		f["docId"] = []any{v}
+	}
+	xs, err := s.App.Store.Audit.Find(c.Context(), f)
+	if err != nil {
+		return err
+	}
+	sort.Slice(xs, func(i, j int) bool { return xs[i].At.After(xs[j].At) })
+	if len(xs) > 500 {
+		xs = xs[:500]
+	}
+	if xs == nil {
+		xs = []model.AuditEntry{}
+	}
+	return c.JSON(xs)
 }
 
 // withIDAndTimes sets the id and timestamps on the known document types.

@@ -44,6 +44,7 @@ type Store struct {
 	TimerRuns     Repo[model.TimerRun]
 	Lines         Repo[model.Line]
 	Channels      Repo[model.Channel]
+	Audit         Repo[model.AuditEntry]
 	Close         func(context.Context) error
 }
 

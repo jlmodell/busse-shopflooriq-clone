@@ -296,6 +296,45 @@ func TestChannelsAndResponders(t *testing.T) {
 	}
 }
 
+func TestAuditLog(t *testing.T) {
+	e := setup(t)
+	admin := e.login("jmodell@busseinc.com")
+	_, q := e.do("POST", "/api/v1/admin/queues", `{"name":"Box Request","waitingWarnAfter":600}`, admin)
+	id := q["id"].(string)
+	created := q["createdAt"].(string)
+	e.clock.Add(time.Minute)
+	_, q2 := e.do("PUT", "/api/v1/admin/queues/"+id, `{"name":"Box Request","waitingWarnAfter":300}`, admin)
+	if q2["createdAt"] != created {
+		t.Fatalf("PUT lost createdAt: %v vs %v", q2["createdAt"], created)
+	}
+	e.clock.Add(time.Minute)
+	e.do("DELETE", "/api/v1/admin/queues/"+id, "", admin)
+
+	req := httptest.NewRequest("GET", "/api/v1/admin/audit?collection=queues&id="+id, nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: admin})
+	resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	var entries []map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&entries)
+	if len(entries) != 3 {
+		t.Fatalf("entries = %d %v", len(entries), entries)
+	}
+	if entries[0]["action"] != "delete" || entries[2]["action"] != "create" || entries[0]["actorEmail"] != "jmodell@busseinc.com" {
+		t.Fatalf("order/actor wrong: %v", entries)
+	}
+	ch := entries[1]["changed"].([]any)
+	if entries[1]["action"] != "update" || len(ch) != 1 || ch[0] != "waitingWarnAfter" {
+		t.Fatalf("update diff = %v", entries[1]["changed"])
+	}
+	// non-admins can't read it
+	rck := e.login("resp@busseinc.com")
+	req = httptest.NewRequest("GET", "/api/v1/admin/audit", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: rck})
+	resp, _ = e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	if resp.StatusCode != 403 {
+		t.Fatalf("responder audit %d", resp.StatusCode)
+	}
+}
+
 func TestAdminOnly(t *testing.T) {
 	e := setup(t)
 	ck := e.login("resp@busseinc.com")

@@ -72,6 +72,7 @@ func NewMongo(ctx context.Context, uri, dbName string) (*Store, error) {
 		Shifts: mongoRepo[shiftT]{db.Collection("shifts")}, Calendars: mongoRepo[calT]{db.Collection("calendars")},
 		Timers: mongoRepo[timerT]{db.Collection("timers")}, TimerRuns: mongoRepo[runT]{db.Collection("timer_runs")},
 		Lines: mongoRepo[lineT]{db.Collection("lines")}, Channels: mongoRepo[chanT]{db.Collection("channels")},
+		Audit: mongoRepo[auditT]{db.Collection("audit_log")},
 		Close: cl.Disconnect,
 	}
 	idx := []struct {
@@ -87,6 +88,7 @@ func NewMongo(ctx context.Context, uri, dbName string) (*Store, error) {
 		{"ticket_events", mongo.IndexModel{Keys: bson.D{{Key: "ticketId", Value: 1}, {Key: "at", Value: 1}}}},
 		{"ticket_events", mongo.IndexModel{Keys: bson.D{{Key: "at", Value: 1}}}},
 		{"timer_runs", mongo.IndexModel{Keys: bson.D{{Key: "startedAt", Value: 1}}}},
+		{"audit_log", mongo.IndexModel{Keys: bson.D{{Key: "collection", Value: 1}, {Key: "docId", Value: 1}, {Key: "at", Value: -1}}}},
 		{"timer_runs", mongo.IndexModel{Keys: bson.D{{Key: "item", Value: 1}, {Key: "startedAt", Value: 1}}}},
 	}
 	for _, i := range idx {

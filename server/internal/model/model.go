@@ -274,3 +274,19 @@ type Channel struct {
 }
 
 func (c Channel) GetID() string { return c.ID }
+
+// AuditEntry records an admin change (who, what, before/after).
+type AuditEntry struct {
+	ID         string    `json:"id" bson:"_id"`
+	ActorID    string    `json:"actorId" bson:"actorId"`
+	ActorEmail string    `json:"actorEmail" bson:"actorEmail"`
+	Collection string    `json:"collection" bson:"collection"`
+	DocID      string    `json:"docId" bson:"docId"`
+	Action     string    `json:"action" bson:"action"`   // create | update | delete
+	Changed    []string  `json:"changed" bson:"changed"` // top-level fields that differ
+	Before     any       `json:"before,omitempty" bson:"before,omitempty"`
+	After      any       `json:"after,omitempty" bson:"after,omitempty"`
+	At         time.Time `json:"at" bson:"at"`
+}
+
+func (a AuditEntry) GetID() string { return a.ID }
