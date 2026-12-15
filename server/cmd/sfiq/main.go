@@ -128,6 +128,20 @@ func runImport(args []string) error {
 		}
 		printRunSummary(timers, runs)
 	}
+	var hist importer.History
+	if *history {
+		hist, err = importer.LoadRequests(*dir, r, mustLoc(env("PLANT_TZ", "America/New_York")))
+		if err != nil {
+			fmt.Println("warning: request history not imported:", err)
+		}
+		applyResults(&r, hist)
+		fmt.Printf("request history: %d closed tickets, %d events\n", len(hist.Tickets), len(hist.Events))
+		for _, q := range r.Queues {
+			if len(q.Results) > 0 {
+				fmt.Printf("  results %-36s %v\n", q.Name, q.Results)
+			}
+		}
+	}
 	fmt.Printf("queues %d, stations %d, andons %d, users %d, shifts %d, break calendars %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users), len(r.Shifts), len(r.Calendars))
 	for _, w := range r.Warnings {
 		fmt.Println("warning:", w)
@@ -159,6 +173,9 @@ func runImport(args []string) error {
 	if err := writeTimers(ctx, st, timers, runs); err != nil {
 		return err
 	}
+	if err := writeHistory(ctx, st, hist); err != nil {
+		return err
+	}
 	fmt.Println("import complete")
 	return nil
 }
@@ -169,6 +186,14 @@ func importInto(ctx context.Context, st *store.Store, dir string) error {
 		return err
 	}
 	slog.Info("seeded from export", "queues", len(r.Queues), "stations", len(r.Stations), "andons", len(r.Andons), "users", len(r.Users))
+	hist, herr := importer.LoadRequests(dir, r, mustLoc(env("PLANT_TZ", "America/New_York")))
+	if herr == nil {
+		applyResults(&r, hist)
+		slog.Info("seeded request history", "tickets", len(hist.Tickets), "events", len(hist.Events))
+		if err := writeHistory(ctx, st, hist); err != nil {
+			return err
+		}
+	}
 	if err := writeImport(ctx, st, r); err != nil {
 		return err
 	}
@@ -195,6 +220,29 @@ func writeTimers(ctx context.Context, st *store.Store, timers []model.Timer, run
 		}
 		if (i+1)%5000 == 0 {
 			fmt.Printf("  timer runs %d/%d\n", i+1, len(runs))
+		}
+	}
+	return nil
+}
+
+// applyResults fills queue.Results quick-picks from historical result codes.
+func applyResults(r *importer.Result, h importer.History) {
+	for i := range r.Queues {
+		if res := h.QueueResults[r.Queues[i].ID]; len(res) > 0 {
+			r.Queues[i].Results = res
+		}
+	}
+}
+
+func writeHistory(ctx context.Context, st *store.Store, h importer.History) error {
+	for _, t := range h.Tickets {
+		if err := st.Tickets.Put(ctx, t); err != nil {
+			return err
+		}
+	}
+	for _, e := range h.Events {
+		if err := st.TicketEvents.Put(ctx, e); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -52,7 +52,8 @@ type Ticket struct {
 	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
 	AcceptedAt time.Time `json:"acceptedAt,omitzero" bson:"acceptedAt,omitempty"`
 	ClosedAt   time.Time `json:"closedAt,omitzero" bson:"closedAt,omitempty"`
-	Level      int       `json:"level" bson:"level"` // escalation level, 0 = none
+	Level      int       `json:"level" bson:"level"`                       // escalation level, 0 = none
+	Source     string    `json:"source,omitempty" bson:"source,omitempty"` // "sfiq" for imported history
 }
 
 // Open reports whether the ticket still needs work.
