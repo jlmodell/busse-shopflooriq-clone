@@ -142,6 +142,7 @@ func runImport(args []string) error {
 			}
 		}
 	}
+	fmt.Printf("lines %d, channels %d, ", len(r.Lines), len(r.Channels))
 	fmt.Printf("queues %d, stations %d, andons %d, users %d, shifts %d, break calendars %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users), len(r.Shifts), len(r.Calendars))
 	for _, w := range r.Warnings {
 		fmt.Println("warning:", w)
@@ -149,6 +150,12 @@ func runImport(args []string) error {
 	if *dry {
 		for _, q := range r.Queues {
 			fmt.Printf("  queue %-36s warn %4ds/%4ds  escalate %5ds  notify %v\n", q.Name, q.WaitingWarnAfter, q.AssignedWarnAfter, q.AutoEscalateAfter, q.Notify["0"])
+		}
+		for _, l := range r.Lines {
+			fmt.Printf("  line %-30s %d stations\n", l.Name, len(l.StationIDs))
+		}
+		for _, c := range r.Channels {
+			fmt.Printf("  channel %-22s %d stations\n", c.Name, len(c.StationIDs))
 		}
 		for _, sh := range r.Shifts {
 			fmt.Printf("  shift %-14s %s +%dm days %v\n", sh.Name, sh.Start, sh.Minutes, sh.Days)
@@ -278,6 +285,16 @@ func mustLoc(name string) *time.Location {
 }
 
 func writeImport(ctx context.Context, st *store.Store, r importer.Result) error {
+	for _, x := range r.Lines {
+		if err := st.Lines.Put(ctx, x); err != nil {
+			return err
+		}
+	}
+	for _, x := range r.Channels {
+		if err := st.Channels.Put(ctx, x); err != nil {
+			return err
+		}
+	}
 	for _, x := range r.Shifts {
 		if err := st.Shifts.Put(ctx, x); err != nil {
 			return err

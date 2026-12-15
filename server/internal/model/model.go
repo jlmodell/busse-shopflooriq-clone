@@ -248,3 +248,29 @@ type TimerRun struct {
 }
 
 func (r TimerRun) GetID() string { return r.ID }
+
+// Line groups stations for the TV board ("Packaging Machines", "Hand Labor", ...).
+type Line struct {
+	ID         string    `json:"id" bson:"_id"`
+	Name       string    `json:"name" bson:"name"`
+	StationIDs []string  `json:"stationIds" bson:"stationIds"`
+	Order      int       `json:"order" bson:"order"`
+	SfiqID     string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (l Line) GetID() string { return l.ID }
+
+// Channel is instruction text shown on station screens.
+type Channel struct {
+	ID         string    `json:"id" bson:"_id"`
+	Name       string    `json:"name" bson:"name"`
+	Body       string    `json:"body" bson:"body"`
+	StationIDs []string  `json:"stationIds" bson:"stationIds"`
+	SfiqID     string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (c Channel) GetID() string { return c.ID }

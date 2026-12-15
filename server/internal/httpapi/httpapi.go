@@ -16,6 +16,7 @@ import (
 
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/app"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
@@ -52,6 +53,9 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/queues", list(func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s))
 	authd.Get("/stations", list(func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s))
 	authd.Get("/andons", list(func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s))
+	authd.Get("/lines", list(func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s))
+	authd.Get("/channels", s.listChannels)
+	authd.Get("/queues/:id/responders", s.responders)
 	authd.Get("/shifts", list(func(st *store.Store) store.Repo[model.Shift] { return st.Shifts }, s))
 	authd.Get("/calendars", list(func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s))
 	authd.Get("/users", s.listUserNames)
@@ -68,6 +72,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
 	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
 	adminCRUD(admin, "andons", func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s, nil)
+	adminCRUD(admin, "lines", func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s, nil)
+	adminCRUD(admin, "channels", func(st *store.Store) store.Repo[model.Channel] { return st.Channels }, s, nil)
 	adminCRUD(admin, "shifts", func(st *store.Store) store.Repo[model.Shift] { return st.Shifts }, s, nil)
 	adminCRUD(admin, "calendars", func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s, nil)
 	return f
@@ -267,6 +273,53 @@ func list[T store.Doc](repo func(*store.Store) store.Repo[T], s *Server) fiber.H
 	}
 }
 
+// listChannels returns instruction text; ?station= filters (kiosks are forced
+// to their own station).
+func (s *Server) listChannels(c fiber.Ctx) error {
+	p := principal(c)
+	station := c.Query("station")
+	if p.User == nil {
+		station = p.StationID
+	}
+	f := store.Filter{}
+	if station != "" {
+		f["stationIds"] = []any{station}
+	}
+	xs, err := s.App.Store.Channels.Find(c.Context(), f)
+	if err != nil {
+		return err
+	}
+	out := make([]fiber.Map, 0, len(xs))
+	for _, ch := range xs {
+		out = append(out, fiber.Map{"id": ch.ID, "name": ch.Name, "body": ch.Body, "stationIds": ch.StationIDs})
+	}
+	return c.JSON(out)
+}
+
+// responders lists who is assigned to a queue and whether they're on duty
+// (no emails, so kiosks may call it).
+func (s *Server) responders(c fiber.Ctx) error {
+	q, err := s.App.Store.Queues.Get(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	us, err := s.App.Store.Users.Find(c.Context(), store.Filter{"queueIds": {q.ID}})
+	if err != nil {
+		return err
+	}
+	online := map[string]bool{}
+	for _, id := range q.OnlineUserIDs {
+		online[id] = true
+	}
+	out := make([]fiber.Map, 0, len(us))
+	for _, u := range us {
+		if u.Active {
+			out = append(out, fiber.Map{"id": u.ID, "name": u.Name, "online": online[u.ID]})
+		}
+	}
+	return c.JSON(out)
+}
+
 // listUserNames returns id+name only, so boards can show who holds a ticket.
 func (s *Server) listUserNames(c fiber.Ctx) error {
 	us, err := s.App.Store.Users.Find(c.Context(), nil)
@@ -408,6 +461,9 @@ func adminCRUD[T stamped](r routeMW, name string, repo func(*store.Store) store.
 		if name == "andons" || name == "stations" || name == "queues" {
 			s.App.RefreshAndons(context.WithoutCancel(c.Context()))
 		}
+		if name == "channels" {
+			s.App.Hub.Publish(hub.Event{Type: "channel.changed", Data: d})
+		}
 		return c.Status(status).JSON(d)
 	}
 	r.Post(base, func(c fiber.Ctx) error { return save(c, model.NewID(), http.StatusCreated) })
@@ -453,6 +509,22 @@ func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
 		v.ID, v.UpdatedAt = id, now
 		if created {
 			v.CreatedAt = now
+		}
+	case *model.Line:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+		if v.StationIDs == nil {
+			v.StationIDs = []string{}
+		}
+	case *model.Channel:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+		if v.StationIDs == nil {
+			v.StationIDs = []string{}
 		}
 	case *model.Shift:
 		v.ID, v.UpdatedAt = id, now

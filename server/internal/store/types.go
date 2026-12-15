@@ -17,4 +17,6 @@ type (
 	calT       = model.BreakCalendar
 	timerT     = model.Timer
 	runT       = model.TimerRun
+	lineT      = model.Line
+	chanT      = model.Channel
 )

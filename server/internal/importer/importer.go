@@ -49,7 +49,22 @@ var QueuesByAndon = map[int][]int{
 // 12 = "Hand Labor Breaks" (morning, lunch, afternoon, 2nd-shift breaks).
 const DefaultQueueCalendar = 12
 
+// LineMembers assigns stations to SFIQ "line" pseudo-stations (SFIQ exported
+// no membership list). Packaging, Hand Labor, Decorrugation and Towel follow
+// the shared instruction channels; the two MFG lines are a GUESS from station
+// names — confirm in Admin.
+var LineMembers = map[string][]string{
+	"Packaging Machines":           {"Dixie Vac 1", "Dixie Vac 2", "Dixie Vac 3", "Koch", "Multivac"},
+	"Hand Labor":                   {"CNV1", "CNV2", "Table"},
+	"Decorrugation and Parts Prep": {"Decorrugation", "Parts Prep"},
+	"MFG Process Room":             {"Yankauer Bent", "Turn Table", "Sonic Seal", "Pad Print 1", "Pad Print 2"},
+	"MFG Hand Labor":               {"Assembly Mucus Trap 40cc/80cc", "Assembly Syringe Lubricated", "Shield Mask", "Manometer Taper 1/2", "Manometer Beveled 1/2", "Manometer Connector"},
+	"Towel Machines":               {"TOWEL 2", "TOWEL 3", "TOWEL 4", "CIRCLE"},
+}
+
 type Result struct {
+	Lines     []model.Line
+	Channels  []model.Channel
 	Shifts    []model.Shift
 	Calendars []model.BreakCalendar
 	Users     []model.User
@@ -191,19 +206,97 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 			Roles: roles, Active: !u.IsHidden, QueueIDs: qids, SfiqID: u.ID, CreatedAt: now, UpdatedAt: now})
 	}
 
-	allQueues := make([]string, 0, len(r.Queues))
-	for _, q := range r.Queues {
-		allQueues = append(allQueues, q.ID)
+	// Real station setup (queue buttons, instruction channel, order) lives in
+	// GetAllStatus; fall back to queue history when it's missing.
+	var status []struct {
+		Station struct {
+			ID     int `json:"Id"`
+			Queues []struct {
+				QueueID int `json:"QueueId"`
+			}
+			Channels []struct {
+				ChannelID int `json:"ChannelId"`
+			}
+			Order int
+		}
 	}
+	setup := map[int][]string{}
+	chanStations := map[string][]string{}
+	order := map[int]int{}
+	if err := readJSON(dir, "api_Station_GetAllStatus.json", &status); err == nil {
+		for _, x := range status {
+			for _, q := range x.Station.Queues {
+				setup[x.Station.ID] = append(setup[x.Station.ID], ID("q", q.QueueID))
+			}
+			for _, ch := range x.Station.Channels {
+				chanStations[ID("ch", ch.ChannelID)] = append(chanStations[ID("ch", ch.ChannelID)], ID("s", x.Station.ID))
+			}
+			order[x.Station.ID] = x.Station.Order
+		}
+	} else {
+		r.Warnings = append(r.Warnings, "no api_Station_GetAllStatus.json: station queue buttons inferred from history")
+	}
+
+	byName := map[string]string{}
 	for _, s := range sts {
-		qids := keys(stationQueues[s.ID])
-		if len(qids) == 0 {
+		if s.IsLine {
+			continue
+		}
+		qids, ok := setup[s.ID]
+		if !ok {
+			qids = keys(stationQueues[s.ID])
+		}
+		if qids == nil {
 			qids = []string{} // empty = may call every queue
 		}
-		r.Stations = append(r.Stations, model.Station{ID: ID("s", s.ID), Name: strings.TrimSpace(s.Name), Order: s.Order,
+		ord := s.Order
+		if o, ok := order[s.ID]; ok {
+			ord = o
+		}
+		name := strings.TrimSpace(s.Name)
+		byName[strings.ToLower(name)] = ID("s", s.ID)
+		r.Stations = append(r.Stations, model.Station{ID: ID("s", s.ID), Name: name, Order: ord,
 			QueueIDs: qids, AndonIDs: []string{}, RequireConfirm: s.IsRequireButtonConfirmation, SfiqID: strconv.Itoa(s.ID), CreatedAt: now, UpdatedAt: now})
 	}
-	_ = allQueues
+	lineOf := map[string]string{}
+	n := 0
+	for _, s := range sts {
+		if !s.IsLine {
+			continue
+		}
+		name := strings.TrimSpace(s.Name)
+		ln := model.Line{ID: ID("l", s.ID), Name: name, StationIDs: []string{}, Order: n, SfiqID: strconv.Itoa(s.ID), CreatedAt: now, UpdatedAt: now}
+		n++
+		for _, m := range LineMembers[name] {
+			if sid, ok := byName[strings.ToLower(m)]; ok {
+				ln.StationIDs = append(ln.StationIDs, sid)
+				lineOf[sid] = ln.ID
+			} else {
+				r.Warnings = append(r.Warnings, fmt.Sprintf("line %q: station %q not found", name, m))
+			}
+		}
+		r.Lines = append(r.Lines, ln)
+	}
+	for i := range r.Stations {
+		r.Stations[i].LineID = lineOf[r.Stations[i].ID]
+	}
+
+	var chans []struct {
+		ID      int `json:"Id"`
+		Name    string
+		Message string
+	}
+	if err := readJSON(dir, "api_Channel.json", &chans); err == nil {
+		for _, ch := range chans {
+			id := ID("ch", ch.ID)
+			sids := chanStations[id]
+			if sids == nil {
+				sids = []string{}
+			}
+			r.Channels = append(r.Channels, model.Channel{ID: id, Name: strings.TrimSpace(ch.Name), Body: strings.TrimSpace(ch.Message),
+				StationIDs: sids, SfiqID: strconv.Itoa(ch.ID), CreatedAt: now, UpdatedAt: now})
+		}
+	}
 
 	for _, a := range ans {
 		an := model.Andon{ID: ID("a", a.ID), Name: strings.TrimSpace(a.Name), StationIDs: []string{}, QueueIDs: []string{},

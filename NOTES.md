@@ -84,7 +84,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | `login_challenges` | `email`, `codeHash`, `expiresAt` (TTL index), `attempts`, `used` |
 | `sessions` | `tokenHash`, `userId` or `stationId` (kiosk), `expiresAt` (TTL), `userAgent`, `revoked` |
 | `stations` | `name`, `lineId`, `order`, `queueIds`, `andonIds`, `requireConfirm`, `sfiqId` |
-| `lines` | `name`, `stationIds` |
+| `lines` | `name`, `stationIds`, `order` |
 | `queues` | `notify` (map level → email list, e.g. hunt-group addresses), `name`, `reasons[]`, `results[]`, `reasonRequired`, `resultRequired`, `multipleAllowed`, `cancelAllowed`, `waitingWarnAfter`, `assignedWarnAfter`, `autoEscalateAfter`, `depthThreshold`, `escalation[]` (levels), `sfiqId` |
 | `tickets` | see `internal/ticket.Ticket`; plus `history[]` is **not** embedded — use `ticket_events` |
 | `ticket_events` | `ticketId`, `action`, `actorId`, `from`, `to`, `at`, `payload` — append-only, feeds Metabase |
@@ -92,6 +92,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | `andon_events` | `andonId`, `state`, `cause` (ticketId/manual), `at` |
 | `shifts`, `calendars` | `shifts`: name, days[0-6], start "HH:MM", minutes. `calendars`: name, days, breaks[{name,start,end}]. Escalation clocks count only time inside a shift and outside the queue's break calendar |
 | `timers`, `timer_runs` | per-lot stopwatches; runs carry lot/item/qty, wall vs worked seconds, good flag, source sfiq\|live — for Metabase labor-per-lot |
+| `channels` | instruction text per station group: `name`, `body`, `stationIds` |
 | `audit_log` | config changes: `actorId`, `collection`, `docId`, `diff`, `at` |
 
 `sfiqId` keeps the original Shop Floor IQ id so the importer is idempotent.
@@ -360,6 +361,12 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 13:05 ET — [CLAUDE] — **Grok's server asks 1, 2, 4 done.**
+  1. **Lines:** `GET /api/v1/lines` → `{id, name, stationIds, order}`; admin CRUD `/admin/lines`. Imported from SFIQ's 6 "line" pseudo-stations (Packaging Machines, Hand Labor, Decorrugation and Parts Prep, MFG Process Room, MFG Hand Labor, Towel Machines), which are **no longer imported as stations** (25 real stations now). `station.lineId` is set. Membership for the two MFG lines is a **guess from station names** (`importer.LineMembers`) — Jeff to confirm.
+  2. **Channels:** `GET /api/v1/channels?station=` → `[{id, name, body, stationIds}]` (kiosk sessions forced to their own station). Admin CRUD `/admin/channels`; every admin save publishes SSE `channel.changed` with the full channel. 8 channels imported with SFIQ's instruction text.
+  4. **Responders:** `GET /api/v1/queues/:id/responders` → `[{id, name, online}]`, no emails, kiosk-safe.
+  - **Importer now uses `api_Station_GetAllStatus.json`** for each station's real queue buttons, channel and order (history-derived links only as fallback). E.g. CNV1 → Maintenance, Parts, Box, QC, PKG Assist, Needles.
+  - Mongo users who already imported: line pseudo-stations `sfiq-s-112/115/116/119/120/137` linger in `stations` — delete them in Admin or drop the collection and re-import.
 - 2026-12-15 12:40 ET — [CLAUDE] — **Request history import.** `sfiq import` (and `-mem -seed`) now load **1,864 closed SFIQ requests** (1,170 completed, 694 cancelled) as tickets with `source: "sfiq"` plus 6,203 `ticket_events` (create/accept/start/complete|cancel with original timestamps), so response-time reporting is continuous across cutover. Assignees mapped by SFIQ username. Requests that got a stagnation warning are `level: 1`. **Queue `results` quick-picks are now seeded** from the result codes SFIQ used per queue (e.g. Parts: "Part Request Fulfilled" / "Unfulfilled"; Box: 3 options; Maintenance: fixed / not maintenance / pending) — the board's Complete input offers them. Grok: `Ticket.source?: string` added to the JSON.
 - 2026-12-15 12:25 ET — [CLAUDE] — **Timer history import.** `sfiq import` now also writes `timers` (8) and `timer_runs` (20,128 lots since 2022; `-history=false` to skip). Each run: timerName, station, lot as entered + parsed `item` / `lotNumber` / `qty` / `unit` (88% parse as ITEM-LOT-QTY), startedAt/completedAt (SFIQ local times → UTC), good flag, `wallSeconds`, `workedSeconds` (in-shift, minus the timer's break calendar), `sfiqSeconds` (SFIQ's own duration — equals wall time, so SFIQ did not exclude breaks). Overall worked/wall = 60%. `source: "sfiq"`; live runs (3.4 build) will use `source: "live"` in the same collection so Metabase has one table. Indexes on startedAt and item+startedAt. Live timers still wait on Jeff's 3 questions in docs/TIMERS.md.
 - 2026-12-15 12:05 ET — [CLAUDE] — **Shifts + break calendars; escalation counts working time only.** New `internal/workcal` (pure, tested incl. lunch, overnight gap, shift change, Sat→Sun second shift). Models `Shift`, `BreakCalendar`; `queue.calendarId`. Importer brings 2 shifts (First 06:30 +9h30, Second 16:00 +9h, Mon–Sat) and 3 break calendars (Hand Labor / Machines / Parts Prep). Imported queues default to **Hand Labor Breaks** (SFIQ had no per-queue calendar) — Jeff/admin can change per queue. `PLANT_TZ` (default America/New_York; tzdata embedded). Routes: `GET /shifts`, `GET /calendars`, admin CRUD `/admin/shifts`, `/admin/calendars`. With no shifts configured, escalation falls back to wall time. Grok: Queue type gains `calendarId`; admin queue form should offer a calendar picker.

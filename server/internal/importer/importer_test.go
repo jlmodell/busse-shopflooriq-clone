@@ -30,8 +30,10 @@ func TestLoadMinimalExport(t *testing.T) {
 	write(t, dir, "api_User.json", `[{"Id":"u1","Email":"Decor@BusseInc.com","FirstName":"Decorrugation","LastName":"Room","PasswordHash":"SECRET"},{"Id":"u2","Email":"x@gmail.com"}]`)
 	write(t, dir, "api_Queue.json", `[{"Id":24,"Name":"Parts Request","IsReasonRequired":true,"QueuedWarningDuration":"00:15:00","AssignedWarningDuration":"00:03:00","AutoRejectDuration":"00:05:00"}]`)
 	write(t, dir, "api_Queue_24.json", `{"Id":24,"OnlineUsers":[{"UserId":"u1"}],"OfflineUsers":[]}`)
-	write(t, dir, "api_Queue_24_History.json", `[{"Station":{"Id":104,"Name":"CNV1"}}]`)
-	write(t, dir, "api_Station.json", `[{"Id":104,"Name":"CNV1"},{"Id":105,"Name":"CNV2"}]`)
+	write(t, dir, "api_Queue_24_History.json", `[{"Station":{"Id":104,"Name":"CNV1"}},{"Station":{"Id":105,"Name":"CNV2"}}]`)
+	write(t, dir, "api_Station.json", `[{"Id":104,"Name":"CNV1"},{"Id":105,"Name":"CNV2"},{"Id":115,"Name":"Hand Labor","IsLine":true}]`)
+	write(t, dir, "api_Station_GetAllStatus.json", `[{"Station":{"Id":104,"Order":7,"Queues":[{"QueueId":24},{"QueueId":26}],"Channels":[{"ChannelId":4}]}}]`)
+	write(t, dir, "api_Channel.json", `[{"Id":4,"Name":"CNV1","Message":" Use the Request buttons "}]`)
 	write(t, dir, "api_Andon.json", `[{"Id":16,"Name":"Decorrugation Room"},{"Id":29,"Name":"Mfg Maintenance"}]`)
 	write(t, dir, "api_Shift.json", `[{"Id":5,"Name":"Second Shift","StartTime":"16:00:00","Duration":"09:00:00","IsActiveMonday":true,"IsActiveSaturday":true}]`)
 	write(t, dir, "api_Calendar.json", `[{"Id":12,"Name":"Hand Labor Breaks","IsActiveMonday":true,"Breaks":[{"Name":"Lunch Break","BreakStartTime":"11:45:00","BreakEndTime":"12:15:00"}]}]`)
@@ -47,7 +49,19 @@ func TestLoadMinimalExport(t *testing.T) {
 	if q.WaitingWarnAfter != 900 || q.AssignedWarnAfter != 180 || q.AutoEscalateAfter != 300 || !q.ReasonRequired || q.Notify["0"][0] != "decor@busseinc.com" {
 		t.Fatalf("queue = %+v", q)
 	}
-	if r.Stations[0].QueueIDs[0] != "sfiq-q-24" || len(r.Stations[1].QueueIDs) != 0 {
+	if len(r.Stations) != 2 || len(r.Stations[0].QueueIDs) != 2 || r.Stations[0].QueueIDs[1] != "sfiq-q-26" || r.Stations[0].Order != 7 {
+		t.Fatalf("stations from GetAllStatus = %+v", r.Stations)
+	}
+	if r.Stations[1].QueueIDs[0] != "sfiq-q-24" { // CNV2 not in GetAllStatus -> history fallback
+		t.Fatalf("history fallback = %+v", r.Stations[1])
+	}
+	if len(r.Lines) != 1 || r.Lines[0].Name != "Hand Labor" || r.Stations[0].LineID != "sfiq-l-115" {
+		t.Fatalf("lines = %+v / %+v", r.Lines, r.Stations[0])
+	}
+	if len(r.Channels) != 1 || r.Channels[0].Body != "Use the Request buttons" || r.Channels[0].StationIDs[0] != "sfiq-s-104" {
+		t.Fatalf("channels = %+v", r.Channels)
+	}
+	if false {
 		t.Fatalf("stations = %+v", r.Stations)
 	}
 	if r.Andons[0].GoveeDevice == "" || r.Andons[0].QueueIDs[0] != "sfiq-q-24" || r.Andons[1].GoveeDevice != "" {
@@ -62,7 +76,7 @@ func TestLoadMinimalExport(t *testing.T) {
 	if q.CalendarID != "sfiq-c-12" {
 		t.Fatalf("queue calendar = %q", q.CalendarID)
 	}
-	if len(r.Warnings) != 2 {
+	if len(r.Warnings) != 3 { // non-busse user, no-Govee andon, Hand Labor line missing "Table"
 		t.Fatalf("warnings = %v", r.Warnings)
 	}
 }

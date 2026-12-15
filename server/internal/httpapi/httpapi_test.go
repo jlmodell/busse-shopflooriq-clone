@@ -261,6 +261,41 @@ func TestUserNamesHidesEmails(t *testing.T) {
 	}
 }
 
+func TestChannelsAndResponders(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	_ = e.a.Store.Channels.Put(ctx, model.Channel{ID: "ch1", Name: "CNV1", Body: "Use the buttons", StationIDs: []string{"cnv1"}})
+	_ = e.a.Store.Channels.Put(ctx, model.Channel{ID: "ch2", Name: "Other", Body: "x", StationIDs: []string{"pad1"}})
+	admin := e.login("jmodell@busseinc.com")
+	kiosk := e.kiosk(admin)
+	get := func(path, ck string) (int, string) {
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(&http.Cookie{Name: CookieName, Value: ck})
+		resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	// kiosk sees only its own station's channel even if it asks for another
+	code, body := get("/api/v1/channels?station=pad1", kiosk)
+	if code != 200 || !strings.Contains(body, "Use the buttons") || strings.Contains(body, `"Other"`) {
+		t.Fatalf("channels %d %s", code, body)
+	}
+	// responders: resp@ isn't assigned to parts yet -> empty; assign + go online
+	u, _ := e.a.Store.Users.Get(ctx, "u-resp")
+	u.QueueIDs = []string{"parts"}
+	_ = e.a.Store.Users.Put(ctx, u)
+	code, body = get("/api/v1/queues/parts/responders", kiosk)
+	if code != 200 || !strings.Contains(body, `"name":"Resp","online":false`) || strings.Contains(body, "@") {
+		t.Fatalf("responders %d %s", code, body)
+	}
+	rck := e.login("resp@busseinc.com")
+	e.do("POST", "/api/v1/queues/parts/presence", `{"online":true}`, rck)
+	_, body = get("/api/v1/queues/parts/responders", kiosk)
+	if !strings.Contains(body, `"online":true`) {
+		t.Fatalf("after presence %s", body)
+	}
+}
+
 func TestAdminOnly(t *testing.T) {
 	e := setup(t)
 	ck := e.login("resp@busseinc.com")

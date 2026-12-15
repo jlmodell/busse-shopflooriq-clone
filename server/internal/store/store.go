@@ -42,6 +42,8 @@ type Store struct {
 	Calendars     Repo[model.BreakCalendar]
 	Timers        Repo[model.Timer]
 	TimerRuns     Repo[model.TimerRun]
+	Lines         Repo[model.Line]
+	Channels      Repo[model.Channel]
 	Close         func(context.Context) error
 }
 
