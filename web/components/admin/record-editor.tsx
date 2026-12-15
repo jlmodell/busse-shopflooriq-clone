@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { RecordHistory } from "@/components/admin/record-history";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminDelete, adminSave, errorMessage } from "@/lib/api/client";
 import { clock, dayNumbers, formatBreaks, lines, parseBreaks, seconds, toggleId, unlines } from "@/lib/admin/forms";
-import type { Andon, BreakCalendar, Queue, Shift, Station, User } from "@/lib/api/types";
+import type { Andon, BreakCalendar, Channel, Line, Queue, Shift, Station, User } from "@/lib/api/types";
 
-type Kind = "users" | "queues" | "stations" | "andons" | "shifts" | "calendars";
+type Kind = "users" | "queues" | "stations" | "andons" | "lines" | "channels" | "shifts" | "calendars";
 
 const WEEK = [
   { id: "0", name: "Sunday" },
@@ -52,6 +53,26 @@ type QueueDraft = {
   onlineUserIds: string[];
   escalation: unknown[];
   calendarId: string;
+  createdAt: string;
+  sfiqId: string;
+};
+
+type LineDraft = {
+  kind: "lines";
+  id: string;
+  name: string;
+  order: string;
+  stationIds: string[];
+  createdAt: string;
+  sfiqId: string;
+};
+
+type ChannelDraft = {
+  kind: "channels";
+  id: string;
+  name: string;
+  body: string;
+  stationIds: string[];
   createdAt: string;
   sfiqId: string;
 };
@@ -104,7 +125,7 @@ type AndonDraft = {
   sfiqId: string;
 };
 
-type Draft = UserDraft | QueueDraft | StationDraft | AndonDraft | ShiftDraft | CalendarDraft;
+type Draft = UserDraft | QueueDraft | StationDraft | AndonDraft | LineDraft | ChannelDraft | ShiftDraft | CalendarDraft;
 
 const ROLES = ["admin", "supervisor", "responder"] as const;
 
@@ -119,6 +140,12 @@ function blank(kind: Kind): Draft {
       waitingWarnAfter: "0", assignedWarnAfter: "0", autoEscalateAfter: "0", depthThreshold: "0",
       notify0: "", notify1: "", notify2: "", onlineUserIds: [], escalation: [], calendarId: "", createdAt: "", sfiqId: "",
     };
+  }
+  if (kind === "lines") {
+    return { kind, id: "", name: "", order: "0", stationIds: [], createdAt: "", sfiqId: "" };
+  }
+  if (kind === "channels") {
+    return { kind, id: "", name: "", body: "", stationIds: [], createdAt: "", sfiqId: "" };
   }
   if (kind === "shifts") {
     return { kind, id: "", name: "", days: ["1", "2", "3", "4", "5"], start: "06:30", minutes: "480", createdAt: "", sfiqId: "" };
@@ -170,6 +197,20 @@ function fromAndon(andon: Andon): AndonDraft {
   };
 }
 
+function fromLine(line: Line): LineDraft {
+  return {
+    kind: "lines", id: line.id, name: line.name, order: String(line.order),
+    stationIds: line.stationIds ?? [], createdAt: line.createdAt ?? "", sfiqId: line.sfiqId ?? "",
+  };
+}
+
+function fromChannel(channel: Channel): ChannelDraft {
+  return {
+    kind: "channels", id: channel.id, name: channel.name, body: channel.body,
+    stationIds: channel.stationIds ?? [], createdAt: channel.createdAt ?? "", sfiqId: channel.sfiqId ?? "",
+  };
+}
+
 function fromShift(shift: Shift): ShiftDraft {
   return {
     kind: "shifts", id: shift.id, name: shift.name, days: (shift.days ?? []).map(String),
@@ -203,6 +244,18 @@ function bodyOf(draft: Draft): unknown {
       notify: { "0": lines(draft.notify0), "1": lines(draft.notify1), "2": lines(draft.notify2) },
       escalation: draft.escalation, onlineUserIds: draft.onlineUserIds,
       calendarId: draft.calendarId, sfiqId, createdAt,
+    };
+  }
+  if (draft.kind === "lines") {
+    return {
+      id: draft.id, name: draft.name.trim(), order: seconds(draft.order),
+      stationIds: draft.stationIds, sfiqId, createdAt,
+    };
+  }
+  if (draft.kind === "channels") {
+    return {
+      id: draft.id, name: draft.name.trim(), body: draft.body.trim(),
+      stationIds: draft.stationIds, sfiqId, createdAt,
     };
   }
   if (draft.kind === "shifts") {
@@ -260,6 +313,8 @@ export function RecordEditor({
   queues,
   stations,
   andons,
+  lines,
+  channels,
   shifts,
   calendars,
   onSaved,
@@ -268,18 +323,22 @@ export function RecordEditor({
   queues: Queue[];
   stations: Station[];
   andons: Andon[];
+  lines: Line[];
+  channels: Channel[];
   shifts: Shift[];
   calendars: BreakCalendar[];
   onSaved: () => Promise<void>;
 }) {
   const [kind, setKind] = useState<Kind>("queues");
   const [draft, setDraft] = useState<Draft>(blank("queues"));
+  const [pane, setPane] = useState<"edit" | "history">("edit");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   function pick(next: Kind) {
     setKind(next);
     setDraft(blank(next));
+    setPane("edit");
     setError(null);
   }
 
@@ -295,6 +354,7 @@ export function RecordEditor({
       await adminSave(draft.kind, draft.id, bodyOf(draft));
       await onSaved();
       setDraft(blank(draft.kind));
+      setPane("edit");
     } catch (err) {
       setError(errorMessage(err, "Could not save."));
     } finally {
@@ -315,6 +375,7 @@ export function RecordEditor({
       await adminDelete(draft.kind, draft.id);
       await onSaved();
       setDraft(blank(draft.kind));
+      setPane("edit");
     } catch (err) {
       setError(errorMessage(err, "Could not delete."));
     } finally {
@@ -329,9 +390,13 @@ export function RecordEditor({
         ? queues.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromQueue(item)) }))
         : kind === "stations"
           ? stations.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromStation(item)) }))
-          : kind === "andons"
+            : kind === "andons"
             ? andons.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromAndon(item)) }))
-            : kind === "shifts"
+            : kind === "lines"
+              ? lines.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromLine(item)) }))
+              : kind === "channels"
+                ? channels.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromChannel(item)) }))
+                : kind === "shifts"
               ? shifts.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromShift(item)) }))
               : calendars.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromCalendar(item)) }));
 
@@ -339,7 +404,7 @@ export function RecordEditor({
     <section className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4">
       <h2 className="text-3xl">Records</h2>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Record type">
-        {(["queues", "stations", "andons", "users", "shifts", "calendars"] as const).map((item) => (
+        {(["queues", "stations", "andons", "lines", "channels", "users", "shifts", "calendars"] as const).map((item) => (
           <button
             key={item}
             type="button"
@@ -355,7 +420,7 @@ export function RecordEditor({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={() => { setDraft(blank(kind)); setError(null); }}>
+        <Button type="button" variant="outline" onClick={() => { setDraft(blank(kind)); setPane("edit"); setError(null); }}>
           New
         </Button>
         {records.map((record) => (
@@ -370,6 +435,20 @@ export function RecordEditor({
         ))}
       </div>
 
+      {draft.id ? (
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="This record">
+          <button type="button" role="tab" aria-selected={pane === "edit"} className={pane === "edit" ? "kiosk-chip" : "kiosk-secondary"} onClick={() => setPane("edit")}>
+            Edit
+          </button>
+          <button type="button" role="tab" aria-selected={pane === "history"} className={pane === "history" ? "kiosk-chip" : "kiosk-secondary"} onClick={() => setPane("history")}>
+            History
+          </button>
+        </div>
+      ) : null}
+
+      {pane === "history" && draft.id ? <RecordHistory collection={draft.kind} id={draft.id} /> : null}
+
+      {pane === "edit" ? (
       <form
         className="flex max-w-xl flex-col gap-4"
         onSubmit={(event) => {
@@ -389,6 +468,8 @@ export function RecordEditor({
         {draft.kind === "andons" ? (
           <AndonFields draft={draft} queues={queues} stations={stations} onChange={setDraft} />
         ) : null}
+        {draft.kind === "lines" ? <LineFields draft={draft} stations={stations} onChange={setDraft} /> : null}
+        {draft.kind === "channels" ? <ChannelFields draft={draft} stations={stations} onChange={setDraft} /> : null}
         {draft.kind === "shifts" ? <ShiftFields draft={draft} onChange={setDraft} /> : null}
         {draft.kind === "calendars" ? <CalendarFields draft={draft} onChange={setDraft} /> : null}
         {error ? (
@@ -403,6 +484,7 @@ export function RecordEditor({
           ) : null}
         </div>
       </form>
+      ) : null}
       <p className="text-base text-ink-muted">
         Queue timers here are the warning and escalation seconds, not the job stopwatches. An empty break calendar means the plant shifts only.
       </p>
@@ -492,6 +574,56 @@ function QueueFields({
       <Field label="Escalated addresses, one per line">
         <Area value={draft.notify2} onChange={(notify2) => onChange({ ...draft, notify2 })} />
       </Field>
+    </>
+  );
+}
+
+function LineFields({
+  draft, stations, onChange,
+}: {
+  draft: LineDraft;
+  stations: Station[];
+  onChange: (draft: LineDraft) => void;
+}) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Order">
+        <Input inputMode="numeric" value={draft.order} onChange={(event) => onChange({ ...draft, order: event.target.value })} />
+      </Field>
+      <Checks
+        legend="Stations"
+        options={stations.map((station) => ({ id: station.id, name: station.name }))}
+        selected={draft.stationIds}
+        onToggle={(id) => onChange({ ...draft, stationIds: toggleId(draft.stationIds, id) })}
+      />
+    </>
+  );
+}
+
+function ChannelFields({
+  draft, stations, onChange,
+}: {
+  draft: ChannelDraft;
+  stations: Station[];
+  onChange: (draft: ChannelDraft) => void;
+}) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Instruction">
+        <Area value={draft.body} onChange={(body) => onChange({ ...draft, body })} />
+      </Field>
+      <Checks
+        legend="Stations"
+        options={stations.map((station) => ({ id: station.id, name: station.name }))}
+        selected={draft.stationIds}
+        onToggle={(id) => onChange({ ...draft, stationIds: toggleId(draft.stationIds, id) })}
+      />
     </>
   );
 }

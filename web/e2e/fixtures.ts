@@ -227,6 +227,36 @@ export async function installApi(page: Page, start: SessionMode): Promise<void> 
       await send(route, 200, [admin]);
       return;
     }
+    if (method === "GET" && path === "/api/v1/admin/lines") {
+      await send(route, 200, lines);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/admin/channels") {
+      await send(route, 200, channels);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/admin/audit") {
+      const auditUrl = new URL(request.url());
+      const collection = auditUrl.searchParams.get("collection");
+      const id = auditUrl.searchParams.get("id");
+      if (collection === "lines" && id === "ln-west") {
+        await send(route, 200, [
+          {
+            id: "aud-1",
+            actorId: "u-admin",
+            actorEmail: "smoke.test@busseinc.com",
+            collection: "lines",
+            docId: "ln-west",
+            action: "update",
+            changed: ["name"],
+            at: stamp,
+          },
+        ]);
+        return;
+      }
+      await send(route, 200, []);
+      return;
+    }
     if (method === "GET" && path === "/api/v1/stream") {
       await route.fulfill({
         status: 200,

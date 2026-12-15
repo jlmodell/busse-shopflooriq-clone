@@ -74,3 +74,21 @@ test("admin opens a shift and a break calendar", async ({ page }) => {
   await page.getByRole("button", { name: "Hand Labor Breaks" }).click();
   await expect(page.getByLabel("Breaks, one per line")).toHaveValue("Lunch 11:45 12:15");
 });
+
+test("admin edits a line and reads its history, then a channel", async ({ page }) => {
+  await installApi(page, "admin");
+  await page.goto("/admin");
+
+  await page.getByRole("tab", { name: "Lines" }).click();
+  await page.getByRole("button", { name: "West floor" }).click();
+  await expect(page.getByLabel("Name")).toHaveValue("West floor");
+  await expect(page.getByRole("checkbox", { name: "Pack line" })).toBeChecked();
+
+  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.getByText("Updated: name")).toBeVisible();
+  await expect(page.getByText("smoke.test@busseinc.com")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Channels" }).click();
+  await page.getByRole("button", { name: "Board" }).click();
+  await expect(page.getByLabel("Instruction")).toHaveValue("Check the lot card.");
+});

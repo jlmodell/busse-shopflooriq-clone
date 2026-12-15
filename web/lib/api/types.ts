@@ -211,6 +211,21 @@ export type Channel = {
   name: string;
   body: string;
   stationIds: string[];
+  sfiqId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+/** One admin create, update, or delete. `GET /admin/audit`. */
+export type AuditEntry = {
+  id: string;
+  actorId: string;
+  actorEmail: string;
+  collection: string;
+  docId: string;
+  action: string;
+  changed: string[];
+  at: string;
 };
 
 /** Assigned queue responder. No email. `online` is who is on duty right now. */
@@ -268,6 +283,8 @@ export const ADMIN_RESOURCES = [
   "queues",
   "stations",
   "andons",
+  "lines",
+  "channels",
   "shifts",
   "calendars",
 ] as const;

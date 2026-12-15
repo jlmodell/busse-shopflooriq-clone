@@ -4,6 +4,7 @@ import {
   isUser,
   type AdminResource,
   type Andon,
+  type AuditEntry,
   type BreakCalendar,
   type Channel,
   type CreateTicketBody,
@@ -286,7 +287,7 @@ export function streamUrl(filter: { station?: string; queue?: string } = {}): st
 
 /**
  * Admin collection path. The server implements GET/POST on the collection and
- * GET/PUT/DELETE on `/:id` for users, queues, stations, andons, shifts, and calendars.
+ * GET/PUT/DELETE on `/:id` for users, queues, stations, andons, lines, channels, shifts, and calendars.
  */
 export function adminPath(resource: AdminResource, id?: string): string {
   const base = `${API_BASE}/admin/${resource}`;
@@ -316,6 +317,15 @@ export async function adminDelete(resource: AdminRecord, id: string): Promise<vo
     method: "DELETE",
     expect: "2xx",
   });
+}
+
+/** GET /admin/audit?collection=&id= — newest first. Admin only. */
+export async function listAudit(collection: string, id: string): Promise<AuditEntry[]> {
+  const query = new URLSearchParams({ collection, id });
+  return assertList(
+    await request<unknown>(`/admin/audit?${query.toString()}`, { expect: "2xx" }),
+    "Audit",
+  );
 }
 
 export type UserName = { id: string; name: string };
