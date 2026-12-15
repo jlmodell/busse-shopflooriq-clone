@@ -135,7 +135,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.1 | Next.js + Tailwind + shadcn scaffold, API client, auth pages (email → code) | [GROK] | REVIEW |
 | 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | REVIEW |
 | 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [CLAUDE] | REVIEW |
-| 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | TODO |
+| 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | DOING |
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
