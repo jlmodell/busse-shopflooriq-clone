@@ -659,6 +659,99 @@ html[data-theme="dark"] .kiosk-chip[aria-pressed="true"] {
   .kiosk-board { grid-template-columns: 1fr; }
 }
 
+.tv-shell {
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--ink);
+}
+.tv-bar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 20px 28px;
+  background: var(--top);
+  border-bottom: 1px solid var(--line);
+}
+.tv-title {
+  margin: 0;
+  font-size: 2.4rem;
+}
+.tv-clock,
+.tv-live,
+.tv-line,
+.tv-clear,
+.tv-ticket p {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.tv-clock {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-fraunces), Georgia, serif;
+  font-size: 2.6rem;
+  font-weight: 560;
+  color: var(--navy);
+}
+.tv-live { color: var(--teal-deep); }
+.tv-grid { padding: 20px 28px 36px; }
+.tv-group + .tv-group { margin-top: 20px; }
+.tv-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 16px;
+}
+.tv-station {
+  min-height: 12rem;
+  padding: 18px 20px 16px;
+  border: 1px solid var(--line);
+  border-left-width: 14px;
+  border-radius: var(--card-radius);
+  background: var(--card);
+  color: var(--ink);
+}
+.tv-station h2 {
+  margin: 4px 0 12px;
+  font-size: 3rem;
+  color: var(--navy);
+}
+.tv-station[data-lamp="green"] { border-left-color: var(--saved); }
+.tv-station[data-lamp="yellow"] {
+  border-left-color: var(--lamp-amber);
+  background: var(--check);
+}
+.tv-station[data-lamp="red"] {
+  border-left-color: var(--bad-line);
+  background: var(--bad);
+  color: var(--bad-ink);
+}
+.tv-station[data-lamp="red"] h2 { color: var(--bad-ink); }
+.tv-lamp {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.tv-lamp i {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: var(--saved);
+}
+.tv-lamp[data-lamp="yellow"] i { background: var(--lamp-amber); }
+.tv-lamp[data-lamp="red"] i { background: var(--bad-line); }
+.tv-ticket { margin-top: 14px; }
+.tv-age { font-variant-numeric: tabular-nums; }
+.tv-clear { color: var(--saved); }
+.tv-station[data-lamp="red"] .tv-clear { color: inherit; }
+.tv-empty { padding: 28px; max-width: 40rem; }
+.tv-line { margin: 0 0 12px; color: var(--navy); }
+
 @media (max-width: 720px) {
   .busse-logo { height: 36px; }
   h1 { font-size: 2rem; }
