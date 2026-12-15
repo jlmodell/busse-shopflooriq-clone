@@ -335,6 +335,40 @@ func TestAuditLog(t *testing.T) {
 	}
 }
 
+func TestTimerRunsFromKiosk(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	_ = e.a.Store.Timers.Put(ctx, model.Timer{ID: "t1", Name: "Hand Labor Stopwatch", StationIDs: []string{"cnv1"}, Active: true, NotGoodReasons: []string{"Seal failure"}})
+	admin := e.login("jmodell@busseinc.com")
+	kiosk := e.kiosk(admin)
+
+	resp, run := e.do("POST", "/api/v1/timer-runs", `{"timerId":"t1","stationId":"cnv1","lot":"9589r1-2330614-20cs"}`, kiosk)
+	if resp.StatusCode != 201 || run["item"] != "9589R1" || run["status"] != "running" {
+		t.Fatalf("start %d %v", resp.StatusCode, run)
+	}
+	id := run["id"].(string)
+	resp, body := e.do("POST", "/api/v1/timer-runs", `{"timerId":"t1","stationId":"cnv1","lot":"x"}`, kiosk)
+	if resp.StatusCode != 409 || body["error"] != "timer_busy" {
+		t.Fatalf("second run %d %v", resp.StatusCode, body)
+	}
+	e.clock.Add(30 * time.Minute)
+	resp, body = e.do("POST", "/api/v1/timer-runs/"+id+"/actions", `{"action":"complete","good":false}`, kiosk)
+	if resp.StatusCode != 422 || body["error"] != "reason_required" {
+		t.Fatalf("not good w/o reason %d %v", resp.StatusCode, body)
+	}
+	resp, body = e.do("POST", "/api/v1/timer-runs/"+id+"/actions", `{"action":"complete","good":false,"reason":"Seal failure"}`, kiosk)
+	if resp.StatusCode != 200 || body["status"] != "completed" || body["notGoodReason"] != "Seal failure" || body["workedSeconds"].(float64) != 1800 {
+		t.Fatalf("complete %d %v", resp.StatusCode, body)
+	}
+	req := httptest.NewRequest("GET", "/api/v1/timer-runs", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: kiosk})
+	r2, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	b, _ := io.ReadAll(r2.Body)
+	if string(b) != "[]" {
+		t.Fatalf("open runs after complete = %s", b)
+	}
+}
+
 func TestAdminOnly(t *testing.T) {
 	e := setup(t)
 	ck := e.login("resp@busseinc.com")

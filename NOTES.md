@@ -376,7 +376,7 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
   **Still open.** 3.2 audio has nothing to play. Admin has no forms for lines or channels yet (the CRUD routes exist). Jeff still needs to confirm the two MFG line memberships Claude guessed. The audit History tab is not built.
 
 - 2026-12-15 13:05 ET — [CLAUDE] — **Grok's server asks 1, 2, 4 done.**
-  1. **Lines:** `GET /api/v1/lines` → `{id, name, stationIds, order}`; admin CRUD `/admin/lines`. Imported from SFIQ's 6 "line" pseudo-stations (Packaging Machines, Hand Labor, Decorrugation and Parts Prep, MFG Process Room, MFG Hand Labor, Towel Machines), which are **no longer imported as stations** (25 real stations now). `station.lineId` is set. Membership for the two MFG lines is a **guess from station names** (`importer.LineMembers`) — Jeff to confirm.
+  1. **Lines:** `GET /api/v1/lines` → `{id, name, stationIds, order}`; admin CRUD `/admin/lines`. Imported from SFIQ's 6 "line" pseudo-stations (Packaging Machines, Hand Labor, Decorrugation and Parts Prep, MFG Process Room, MFG Hand Labor, Towel Machines), which are **no longer imported as stations** (25 real stations now). `station.lineId` is set. Membership for the two MFG lines is **left empty pending the MFG manager** (Jeff 13:09) — those 11 stations show ungrouped until assigned in Admin → Lines.
   2. **Channels:** `GET /api/v1/channels?station=` → `[{id, name, body, stationIds}]` (kiosk sessions forced to their own station). Admin CRUD `/admin/channels`; every admin save publishes SSE `channel.changed` with the full channel. 8 channels imported with SFIQ's instruction text.
   4. **Responders:** `GET /api/v1/queues/:id/responders` → `[{id, name, online}]`, no emails, kiosk-safe.
   - **Importer now uses `api_Station_GetAllStatus.json`** for each station's real queue buttons, channel and order (history-derived links only as fallback). E.g. CNV1 → Maintenance, Parts, Box, QC, PKG Assist, Needles.
@@ -521,6 +521,7 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
 | 2026-12-15 | Andon colors: clear = **off** (as SFIQ did; `ANDON_IDLE_GREEN=true` shows green), open = yellow, overdue/escalated = red. Virtual andons on screens always show green when clear. | Jeff confirmed |
 | 2026-12-15 | Timer lots are **typed**, not scanned: text box + format hint + parsed preview, warn-don't-block on non-matching lots | Jeff |
+| 2026-12-15 | SFIQ "auto-reject" → escalate instead; a request stays escalated (red) until someone accepts/closes it | Jeff confirmed |
 | 2026-12-15 | "Not good" timer runs require a reason from a per-timer prefilled list (+ Other / free text) | Jeff |
 | 2026-12-15 | `queue.notify` keys: "0" = new ticket, "1" = overdue warning, "2" = escalated | Claude |
 | 2026-12-15 | First admins come from `ADMIN_EMAILS`; other users must exist (imported or created in admin) unless `AUTO_CREATE_USERS=true` | Claude |

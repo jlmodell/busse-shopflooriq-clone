@@ -23,6 +23,7 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/timerrun"
 )
 
 const CookieName = "sfiq_session"
@@ -56,6 +57,10 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/queues", list(func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s))
 	authd.Get("/stations", list(func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s))
 	authd.Get("/andons", list(func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s))
+	authd.Get("/timers", s.listTimers)
+	authd.Get("/timer-runs", s.openRuns)
+	authd.Post("/timer-runs", s.startRun)
+	authd.Post("/timer-runs/:id/actions", s.actRun)
 	authd.Get("/lines", list(func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s))
 	authd.Get("/channels", s.listChannels)
 	authd.Get("/queues/:id/responders", s.responders)
@@ -78,6 +83,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	adminCRUD(admin, "andons", func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s, nil)
 	adminCRUD(admin, "lines", func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s, nil)
 	adminCRUD(admin, "channels", func(st *store.Store) store.Repo[model.Channel] { return st.Channels }, s, nil)
+	adminCRUD(admin, "timers", func(st *store.Store) store.Repo[model.Timer] { return st.Timers }, s, nil)
 	adminCRUD(admin, "shifts", func(st *store.Store) store.Repo[model.Shift] { return st.Shifts }, s, nil)
 	adminCRUD(admin, "calendars", func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s, nil)
 	return f
@@ -180,6 +186,14 @@ func errorHandler(c fiber.Ctx, err error) error {
 		status, code = 422, "reason_required"
 	case errors.Is(err, ticket.ErrCancelNotAllowed):
 		status, code = 422, "cancel_not_allowed"
+	case errors.Is(err, app.ErrTimerBusy):
+		status, code = 409, "timer_busy"
+	case errors.Is(err, timerrun.ErrInvalid):
+		status, code = 409, "invalid_transition"
+	case errors.Is(err, timerrun.ErrReasonRequired):
+		status, code = 422, "reason_required"
+	case errors.Is(err, timerrun.ErrLotRequired):
+		status, code = 422, "lot_required"
 	case errors.Is(err, app.ErrInvalid):
 		status, code = 400, "invalid"
 	}
@@ -299,6 +313,46 @@ func list[T store.Doc](repo func(*store.Store) store.Repo[T], s *Server) fiber.H
 		}
 		return c.JSON(xs)
 	}
+}
+
+func (s *Server) listTimers(c fiber.Ctx) error {
+	ts, err := s.App.ListTimers(c.Context(), principal(c), c.Query("station"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(ts)
+}
+
+func (s *Server) openRuns(c fiber.Ctx) error {
+	rs, err := s.App.OpenRuns(c.Context(), principal(c), c.Query("station"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(rs)
+}
+
+func (s *Server) startRun(c fiber.Ctx) error {
+	var in app.NewRun
+	if err := c.Bind().JSON(&in); err != nil || in.TimerID == "" || in.StationID == "" {
+		return badRequest("body must be JSON {timerId, stationId, lot}")
+	}
+	r, err := s.App.StartRun(c.Context(), principal(c), in)
+	if err != nil {
+		return err
+	}
+	return c.Status(http.StatusCreated).JSON(r)
+}
+
+func (s *Server) actRun(c fiber.Ctx) error {
+	var cmd timerrun.Command
+	if err := c.Bind().JSON(&cmd); err != nil || cmd.Action == "" {
+		return badRequest("body must be JSON {action, good?, reason?}")
+	}
+	r, err := s.App.ActOnRun(c.Context(), principal(c), c.Params("id"), cmd)
+	if err != nil {
+		return err
+	}
+	return c.JSON(r)
 }
 
 // listChannels returns instruction text; ?station= filters (kiosks are forced
@@ -603,6 +657,8 @@ func keepCreatedAt[T any](d, prev T) T {
 		v.CreatedAt = any(prev).(model.Line).CreatedAt
 	case *model.Channel:
 		v.CreatedAt = any(prev).(model.Channel).CreatedAt
+	case *model.Timer:
+		v.CreatedAt = any(prev).(model.Timer).CreatedAt
 	case *model.Shift:
 		v.CreatedAt = any(prev).(model.Shift).CreatedAt
 	case *model.BreakCalendar:
@@ -678,6 +734,17 @@ func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
 		}
 		if v.StationIDs == nil {
 			v.StationIDs = []string{}
+		}
+	case *model.Timer:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+		if v.StationIDs == nil {
+			v.StationIDs = []string{}
+		}
+		if v.NotGoodReasons == nil {
+			v.NotGoodReasons = []string{}
 		}
 	case *model.Shift:
 		v.ID, v.UpdatedAt = id, now

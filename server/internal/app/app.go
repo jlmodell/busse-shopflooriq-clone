@@ -24,6 +24,7 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/notify"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/timerrun"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/workcal"
 )
 
@@ -614,4 +615,116 @@ func dayMask(days []int) [7]bool {
 		}
 	}
 	return m
+}
+
+// ---------- timers ----------
+
+var ErrTimerBusy = errors.New("this timer already has a lot running at this station")
+
+// timerClock measures worked time for a timer: shifts minus its break calendar.
+func (a *App) timerClock(ctx context.Context, t model.Timer) (timerrun.Elapsed, error) {
+	clocks, err := a.queueClocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// reuse the queue machinery: a timer's calendar works like a queue's
+	return timerrun.Elapsed(clocks(model.Queue{CalendarID: t.CalendarID})), nil
+}
+
+// ListTimers returns timers usable at station (all active timers if "").
+func (a *App) ListTimers(ctx context.Context, p Principal, station string) ([]model.Timer, error) {
+	if p.User == nil {
+		station = p.StationID
+	}
+	f := store.Filter{"active": {true}}
+	if station != "" {
+		f["stationIds"] = []any{station}
+	}
+	ts, err := a.Store.Timers.Find(ctx, f)
+	if ts == nil {
+		ts = []model.Timer{}
+	}
+	slices.SortFunc(ts, func(x, y model.Timer) int { return strings.Compare(x.Name, y.Name) })
+	return ts, err
+}
+
+// OpenRuns returns running/paused runs, optionally for one station.
+func (a *App) OpenRuns(ctx context.Context, p Principal, station string) ([]model.TimerRun, error) {
+	if p.User == nil {
+		station = p.StationID
+	}
+	f := store.Filter{"status": {timerrun.Running, timerrun.Paused}}
+	if station != "" {
+		f["stationId"] = []any{station}
+	}
+	rs, err := a.Store.TimerRuns.Find(ctx, f)
+	if rs == nil {
+		rs = []model.TimerRun{}
+	}
+	slices.SortFunc(rs, func(x, y model.TimerRun) int { return x.StartedAt.Compare(y.StartedAt) })
+	return rs, err
+}
+
+type NewRun struct {
+	TimerID   string `json:"timerId"`
+	StationID string `json:"stationId"`
+	Lot       string `json:"lot"`
+}
+
+func (a *App) StartRun(ctx context.Context, p Principal, in NewRun) (model.TimerRun, error) {
+	if p.User == nil && p.StationID != in.StationID {
+		return model.TimerRun{}, ErrForbidden
+	}
+	t, err := a.Store.Timers.Get(ctx, in.TimerID)
+	if err != nil {
+		return model.TimerRun{}, fmt.Errorf("%w: timer", ErrNotFound)
+	}
+	st, err := a.Store.Stations.Get(ctx, in.StationID)
+	if err != nil {
+		return model.TimerRun{}, fmt.Errorf("%w: station", ErrNotFound)
+	}
+	if len(t.StationIDs) > 0 && !slices.Contains(t.StationIDs, st.ID) {
+		return model.TimerRun{}, fmt.Errorf("%w: timer not used at this station", ErrInvalid)
+	}
+	busy, _ := a.Store.TimerRuns.Find(ctx, store.Filter{"timerId": {t.ID}, "stationId": {st.ID}, "status": {timerrun.Running, timerrun.Paused}})
+	if len(busy) > 0 {
+		return busy[0], ErrTimerBusy
+	}
+	r, err := timerrun.Start(model.NewID(), t, st.ID, st.Name, in.Lot, p.ActorID(), a.now())
+	if err != nil {
+		return r, err
+	}
+	r.Item, r.LotNumber, r.Qty, r.Unit = parseLot(r.Lot)
+	if err := a.Store.TimerRuns.Put(ctx, r); err != nil {
+		return r, err
+	}
+	a.Hub.Publish(hub.Event{Type: "timer.updated", StationID: r.StationID, Data: r})
+	return r, nil
+}
+
+func (a *App) ActOnRun(ctx context.Context, p Principal, id string, cmd timerrun.Command) (model.TimerRun, error) {
+	r, err := a.Store.TimerRuns.Get(ctx, id)
+	if err != nil {
+		return r, err
+	}
+	if p.User == nil && p.StationID != r.StationID {
+		return r, ErrForbidden
+	}
+	t, err := a.Store.Timers.Get(ctx, r.TimerID)
+	if err != nil {
+		return r, err
+	}
+	clock, err := a.timerClock(ctx, t)
+	if err != nil {
+		return r, err
+	}
+	nr, err := timerrun.Apply(r, cmd, p.ActorID(), a.now(), clock)
+	if err != nil {
+		return r, err
+	}
+	if err := a.Store.TimerRuns.Put(ctx, nr); err != nil {
+		return r, err
+	}
+	a.Hub.Publish(hub.Event{Type: "timer.updated", StationID: nr.StationID, Data: nr})
+	return nr, nil
 }

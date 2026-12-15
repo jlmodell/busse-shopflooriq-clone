@@ -51,14 +51,15 @@ const DefaultQueueCalendar = 12
 
 // LineMembers assigns stations to SFIQ "line" pseudo-stations (SFIQ exported
 // no membership list). Packaging, Hand Labor, Decorrugation and Towel follow
-// the shared instruction channels; the two MFG lines are a GUESS from station
-// names — confirm in Admin.
+// the shared instruction channels. The two MFG lines are left EMPTY until the
+// MFG manager confirms which stations belong to each (Jeff, 2026-12-15);
+// assign them in Admin → Lines.
 var LineMembers = map[string][]string{
 	"Packaging Machines":           {"Dixie Vac 1", "Dixie Vac 2", "Dixie Vac 3", "Koch", "Multivac"},
 	"Hand Labor":                   {"CNV1", "CNV2", "Table"},
 	"Decorrugation and Parts Prep": {"Decorrugation", "Parts Prep"},
-	"MFG Process Room":             {"Yankauer Bent", "Turn Table", "Sonic Seal", "Pad Print 1", "Pad Print 2"},
-	"MFG Hand Labor":               {"Assembly Mucus Trap 40cc/80cc", "Assembly Syringe Lubricated", "Shield Mask", "Manometer Taper 1/2", "Manometer Beveled 1/2", "Manometer Connector"},
+	"MFG Process Room":             {}, // pending MFG manager
+	"MFG Hand Labor":               {}, // pending MFG manager
 	"Towel Machines":               {"TOWEL 2", "TOWEL 3", "TOWEL 4", "CIRCLE"},
 }
 

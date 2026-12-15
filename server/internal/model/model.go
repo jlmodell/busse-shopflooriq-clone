@@ -211,14 +211,16 @@ func (c BreakCalendar) GetID() string { return c.ID }
 
 // Timer is a per-lot job stopwatch definition (Hand Labor, Parts Prep, ...).
 type Timer struct {
-	ID         string    `json:"id" bson:"_id"`
-	Name       string    `json:"name" bson:"name"`
-	StationIDs []string  `json:"stationIds" bson:"stationIds"`
-	CalendarID string    `json:"calendarId" bson:"calendarId"` // breaks excluded from worked time
-	Active     bool      `json:"active" bson:"active"`
-	SfiqID     string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
-	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
+	ID         string   `json:"id" bson:"_id"`
+	Name       string   `json:"name" bson:"name"`
+	StationIDs []string `json:"stationIds" bson:"stationIds"`
+	CalendarID string   `json:"calendarId" bson:"calendarId"` // breaks excluded from worked time
+	Active     bool     `json:"active" bson:"active"`
+	// NotGoodReasons are quick-picks when a lot is completed "not good" (Other = free text).
+	NotGoodReasons []string  `json:"notGoodReasons" bson:"notGoodReasons"`
+	SfiqID         string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt      time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt" bson:"updatedAt"`
 }
 
 func (t Timer) GetID() string { return t.ID }
@@ -240,6 +242,12 @@ type TimerRun struct {
 	CompletedAt   time.Time `json:"completedAt,omitzero" bson:"completedAt,omitempty"`
 	Completed     bool      `json:"completed" bson:"completed"`
 	Good          bool      `json:"good" bson:"good"`
+	NotGoodReason string    `json:"notGoodReason,omitempty" bson:"notGoodReason,omitempty"`
+	Status        string    `json:"status" bson:"status"` // running | paused | completed | cancelled
+	Segments      []Segment `json:"segments,omitempty" bson:"segments,omitempty"`
+	StartedBy     string    `json:"startedBy,omitempty" bson:"startedBy,omitempty"`
+	CompletedBy   string    `json:"completedBy,omitempty" bson:"completedBy,omitempty"`
+	UpdatedAt     time.Time `json:"updatedAt,omitzero" bson:"updatedAt,omitempty"`
 	WallSeconds   int       `json:"wallSeconds" bson:"wallSeconds"`
 	WorkedSeconds int       `json:"workedSeconds" bson:"workedSeconds"` // in-shift, outside breaks
 	SfiqSeconds   int       `json:"sfiqSeconds" bson:"sfiqSeconds"`     // SFIQ's own Duration, for reconciliation
@@ -248,6 +256,12 @@ type TimerRun struct {
 }
 
 func (r TimerRun) GetID() string { return r.ID }
+
+// Segment is a stretch when the stopwatch was running. End is zero while running.
+type Segment struct {
+	Start time.Time `json:"start" bson:"start"`
+	End   time.Time `json:"end,omitzero" bson:"end,omitempty"`
+}
 
 // Line groups stations for the TV board ("Packaging Machines", "Hand Labor", ...).
 type Line struct {

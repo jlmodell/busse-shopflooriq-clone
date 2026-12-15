@@ -12,6 +12,10 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/workcal"
 )
 
+// DefaultNotGoodReasons seeds each timer's "not good" quick-picks (Jeff, 2026-12-15).
+var DefaultNotGoodReasons = []string{"Damaged packaging", "Seal failure", "Label wrong or missing", "Missing components",
+	"Contamination / foreign material", "Out of spec (dimensions)", "Machine malfunction", "Other"}
+
 // lotRe matches ITEM-LOT-QTY[UNIT], e.g. "9589R1-2330614-20CS", "977-S230101-11CS".
 var lotRe = regexp.MustCompile(`^\s*(.+?)-([A-Za-z]?\d{5,})-(\d+)\s*([A-Za-z]*)\s*$`)
 
@@ -106,7 +110,7 @@ func LoadTimers(dir string, r Result, loc *time.Location, now time.Time) ([]mode
 			run := model.TimerRun{
 				ID: ID("tr", c.ID), TimerID: tid, TimerName: strings.TrimSpace(t.Name), StationID: sid, StationName: stationName[sid],
 				Lot: strings.TrimSpace(c.SerialNumber), StartedAt: sfTime(c.CreatedAt, loc), CompletedAt: sfTime(c.CompletedAt, loc),
-				Completed: c.Status == 6, Good: c.IsCompletedProductGood, SfiqSeconds: span(c.Duration), Source: "sfiq", SfiqID: strconv.Itoa(c.ID),
+				Completed: c.Status == 6, Good: c.IsCompletedProductGood, Status: map[bool]string{true: "completed", false: "imported"}[c.Status == 6], SfiqSeconds: span(c.Duration), Source: "sfiq", SfiqID: strconv.Itoa(c.ID),
 			}
 			run.Item, run.LotNumber, run.Qty, run.Unit, _ = ParseLot(run.Lot)
 			if !run.CompletedAt.IsZero() && run.CompletedAt.After(run.StartedAt) {
@@ -123,7 +127,7 @@ func LoadTimers(dir string, r Result, loc *time.Location, now time.Time) ([]mode
 			ids = append(ids, s)
 		}
 		sort.Strings(ids)
-		outT = append(outT, model.Timer{ID: tid, Name: strings.TrimSpace(t.Name), StationIDs: ids, CalendarID: calID,
+		outT = append(outT, model.Timer{ID: tid, Name: strings.TrimSpace(t.Name), StationIDs: ids, CalendarID: calID, NotGoodReasons: DefaultNotGoodReasons,
 			Active: now.Sub(last) < 180*24*time.Hour, SfiqID: strconv.Itoa(t.ID), CreatedAt: now, UpdatedAt: now})
 	}
 	return outT, outR, nil
