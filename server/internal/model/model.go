@@ -31,6 +31,7 @@ type User struct {
 	Roles     []string  `json:"roles" bson:"roles"`
 	Active    bool      `json:"active" bson:"active"`
 	QueueIDs  []string  `json:"queueIds" bson:"queueIds"`
+	SfiqID    string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
 	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
 }

@@ -240,7 +240,7 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 	if resp.StatusCode != 200 || body["status"] != "completed" {
 		t.Fatalf("complete %d %v", resp.StatusCode, body)
 	}
-	waitFor(t, func() bool { return e.lights.state("55:24") == "green" })
+	waitFor(t, func() bool { return e.lights.state("55:24") == "off" })
 
 	// events recorded for reporting
 	evs, _ := e.a.Store.TicketEvents.Find(context.Background(), store.Filter{"ticketId": {id}})

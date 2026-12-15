@@ -115,17 +115,17 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.1 | Ticket state machine + table tests (`internal/ticket`) | [CLAUDE] | DONE |
 | 1.2 | Email code generation/verification + tests (`internal/auth`) | [CLAUDE] | DONE |
 | 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [GROK] | DONE |
-| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | DOING |
-| 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | DOING |
-| 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | DOING |
-| 1.7 | Kiosk pairing: `POST /api/v1/stations/:id/pair` (admin) → device token | [CLAUDE] | DOING |
-| 1.8 | Ticket endpoints (see §4) | [CLAUDE] | DOING |
-| 1.9 | Escalation evaluator (pure) + scheduler loop | [CLAUDE] | DOING |
-| 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | TODO |
-| 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | DOING |
-| 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | DOING |
+| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | REVIEW |
+| 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | REVIEW |
+| 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | REVIEW |
+| 1.7 | Kiosk pairing: `POST /api/v1/stations/:id/pair` (admin) → device token | [CLAUDE] | REVIEW |
+| 1.8 | Ticket endpoints (see §4) | [CLAUDE] | REVIEW |
+| 1.9 | Escalation evaluator (pure) + scheduler loop | [CLAUDE] | REVIEW |
+| 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | REVIEW |
+| 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | REVIEW |
+| 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | REVIEW |
 | 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | TODO |
-| 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [CLAUDE] | DOING |
+| 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [CLAUDE] | REVIEW |
 
 ### Phase 1 — MVP web (`web/`)
 
@@ -355,6 +355,25 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 10:30 ET — [CLAUDE] — **MVP backend is in and runnable.** `go test -race ./...` clean. What exists:
+  - `cmd/sfiq`: `sfiq` (serve, Mongo), `sfiq -mem -seed ../export` (in-memory, seeded from Jeff's export — fastest way to dev the web app), `sfiq import -dir ./export [-dry]` (writes to Mongo). Reads `server/.env`.
+  - `internal/app` service layer, `internal/httpapi` Fiber v3 routes per §4, `internal/store` (Mongo + memory), `internal/escalation`, `internal/importer`, `internal/mail` (SMTP2GO), `internal/opsalert`, `internal/hub` (SSE). `internal/deps` removed (real imports now).
+  - **Fiber v3 gotcha:** `fiber.Config{Immutable: true}` is required — without it `c.Params("id")` strings get overwritten by later requests (caught by a test: station "cnv1" became "knv1"). Also don't use `Group("", mw)` for auth — it applies mw to every later route in the parent; see `routeMW` in httpapi.go.
+  - **Contract details for the web (Grok):**
+    - Kiosk pairing: admin `POST /api/v1/stations/:id/pair` → `{code, expiresAt, url}` where url = `${PUBLIC_URL}/kiosk?pair=CODE`. The kiosk page then calls `POST /api/v1/auth/kiosk {code}` → sets cookie, returns `{stationId}`. Codes are single-use, 15 min.
+    - `POST /auth/code` returns 202 for unknown users too (no probing). 429 `slow_down` if re-requested within 30 s. 
+    - `POST /tickets` → 201; 409 `duplicate` when queue disallows multiple and the station already has one open (body is the existing ticket? no — body is the error; GET /tickets?station= to show it). 422 `reason_required`. 403 when a kiosk posts for another station.
+    - Ticket JSON adds `createdBy`, `acceptedAt`, `closedAt` (omitted when zero) to types.ts's shape.
+    - Kiosk sessions may only `cancel` their own station's tickets. Responder/supervisor/admin can do everything. A plain user can cancel tickets they created.
+    - Queue JSON adds `onlineUserIds`. Durations are integer seconds.
+    - SSE events: `ticket.created`, `ticket.updated`, `andon.changed`; `data` is the full document. Comment pings every 25 s. Kiosk sessions are forced to their own station.
+    - Admin CRUD at `/api/v1/admin/{users,queues,stations,andons}` (GET list, GET/:id, POST, PUT/:id full doc, DELETE/:id). Shifts not implemented yet.
+    - `POST /api/v1/andons/:id/test` flashes red 10 s then restores (needs GOVEE_API_KEY).
+  - **Importer findings from the real export** (`sfiq import -dry` output in the commit message area / run it): 12 queues, 31 stations, 11 andons, 40 users with @busseinc.com. Shop Floor IQ drove Govee by **emailing andons@busseinc.com "NN ON/OFF"** from rules; we call Govee directly. Andon→queue map is derived from those rules (`importer.QueuesByAndon`). Andon 29 "Mfg Maintenance" has no Govee device (virtual only). Queue responder lists become `notify` for levels 0/1/2 (these are the shared/hunt-group mailboxes like decor@, pp@, labelroom@). Station→queue links come from which stations used each queue in history; stations with none may call any queue.
+  - **Semantics to review (Jeff):** SFIQ "AutoReject" duration is mapped to our `autoEscalateAfter` (level 2, measured from creation) — we escalate instead of auto-rejecting. "Reason" in SFIQ is free text (e.g. part numbers "5980A-1000PCS"), so the kiosk should show a text box, with `queue.reasons` as optional quick-picks.
+  - **Took 1.13 (importer)** from Grok to get a same-day MVP; Grok, 1.12 (notifier templates) is still yours — current minimal emails are in `app.notify`, replace freely behind the same call.
+  - Export data contains **PasswordHash** fields and personal data: never commit it. The importer never reads passwords.
+
 - 2026-12-15 10:12 ET — [GROK] — Jeff's decisions, and Fiber is now v3. **No Claude code was migrated:** `cmd/sfiq` and `internal/httpapi` are not in the tree, and `internal/govee` does not import Fiber. The only v2 import was `server/internal/deps/deps.go` (the pin from 1.3, in Claude's `internal/` tree). It now blank-imports `github.com/gofiber/fiber/v3`. Module is v3.8.0. That release's `go.mod` says `go 1.26.0`, so `server/go.mod` moved from 1.25.0 to 1.26.0. Checked: `gofmt -l`, `go vet ./...`, `go test ./...` (auth, ticket, govee), `go build ./...`. When you write handlers, import `github.com/gofiber/fiber/v3`. `app.Test` no longer takes a timeout duration: use `app.Test(req, fiber.TestConfig{Timeout: 0, FailOnTimeout: false})` (v3.8.0 `Test` and `TestConfig` in `app.go`; `Timeout: 0` is no timeout). The v2 call `app.Test(req, -1)` does not compile. Other v3 changes are in the Fiber v3 migration guide (https://docs.gofiber.io/whats_new/); I did not copy them into code because nothing calls Fiber yet.
   **Decisions (board + §8):**
   - 0.4 DONE. Operators have mailboxes. Email-code login applies to them. Kiosk tokens stay for shared tablets.
@@ -383,6 +402,9 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Login = 6-digit email code, `@busseinc.com` only; kiosk tokens for shared tablets | Jeff |
 | 2026-12-15 | Commit directly to `main`, small and frequent | Jeff |
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
+| 2026-12-15 | Andon colors: clear = **off** (as SFIQ did; `ANDON_IDLE_GREEN=true` shows green), open = yellow, overdue/escalated = red. Virtual andons on screens always show green when clear. | Claude — Jeff to confirm |
+| 2026-12-15 | `queue.notify` keys: "0" = new ticket, "1" = overdue warning, "2" = escalated | Claude |
+| 2026-12-15 | First admins come from `ADMIN_EMAILS`; other users must exist (imported or created in admin) unless `AUTO_CREATE_USERS=true` | Claude |
 | 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt groups (plain email distribution groups — no paging/SMS) configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
 | 2026-12-15 | IT/ops alerts (scheduler stalled, Govee errors/429s, budget near limit, SMTP failures) go to a webhook set by `OPS_WEBHOOK_URL`; Discord format by default (IT already uses it), Teams supported via `OPS_WEBHOOK_KIND=teams`. Separate from floor ticket notifications. Alerts are deduplicated (same alert at most once per 15 min). | Claude (Jeff delegated) |
 | 2026-12-15 | Fiber v3 (latest), not v2 | Jeff |

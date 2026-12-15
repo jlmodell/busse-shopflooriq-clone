@@ -43,6 +43,7 @@ type Config struct {
 	KioskTTL        time.Duration // paired tablets
 	PublicURL       string        // used in emails
 	CodeResendGap   time.Duration
+	IdleGreen       bool // physical lights show green when clear; default off (as Shop Floor IQ did)
 }
 
 type App struct {
@@ -470,7 +471,11 @@ func (a *App) pushLight(ctx context.Context, an model.Andon) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
-		if err := a.Lights.Set(ctx, an.GoveeDevice, an.GoveeModel, an.State); err != nil {
+		phys := an.State
+		if phys == model.AndonGreen && !a.Cfg.IdleGreen {
+			phys = model.AndonOff
+		}
+		if err := a.Lights.Set(ctx, an.GoveeDevice, an.GoveeModel, phys); err != nil {
 			a.lightMu.Lock()
 			delete(a.lightCur, an.ID) // retry next tick
 			a.lightMu.Unlock()

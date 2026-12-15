@@ -1,0 +1,221 @@
+// Command sfiq runs the shop floor server, or imports a Shop Floor IQ export.
+//
+//	sfiq                      serve (reads env, see .env.example)
+//	sfiq -mem                 serve with in-memory storage (dev; data lost on exit)
+//	sfiq import -dir ./export [-dry]
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/app"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/govee"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/httpapi"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/importer"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/mail"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/opsalert"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
+)
+
+func main() {
+	loadDotEnv(".env")
+	if len(os.Args) > 1 && os.Args[1] == "import" {
+		if err := runImport(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "import:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	mem := flag.Bool("mem", false, "in-memory storage (dev only)")
+	seed := flag.String("seed", "", "with -mem: load this sfiq-export directory at startup")
+	flag.Parse()
+	if err := serve(*mem, *seed); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func openStore(ctx context.Context, mem bool) (*store.Store, error) {
+	if mem {
+		slog.Warn("using in-memory storage: data is lost on exit")
+		return store.NewMemory(), nil
+	}
+	return store.NewMongo(ctx, env("MONGO_URI", "mongodb://localhost:27017"), env("MONGO_DB", "sfiq"))
+}
+
+func serve(mem bool, seed string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := openStore(ctx, mem)
+	if err != nil {
+		return err
+	}
+	defer st.Close(context.Background())
+	if mem && seed != "" {
+		if err := importInto(ctx, st, seed); err != nil {
+			return err
+		}
+	}
+
+	var mailer mail.Mailer = mail.Log{}
+	if h := os.Getenv("SMTP_HOST"); h != "" {
+		mailer = mail.SMTP{Host: h, Port: env("SMTP_PORT", "587"), User: os.Getenv("SMTP_USER"), Pass: os.Getenv("SMTP_PASS"), From: env("SMTP_FROM", "it@busseinc.com")}
+	} else {
+		slog.Warn("SMTP_HOST not set: emails (including login codes) are only logged")
+	}
+	ops := opsalert.New(os.Getenv("OPS_WEBHOOK_URL"), env("OPS_WEBHOOK_KIND", "discord"))
+	var lights app.Lights
+	if k := os.Getenv("GOVEE_API_KEY"); k != "" {
+		lights = govee.New(k, govee.WithBaseURL(env("GOVEE_BASE_URL", govee.DefaultBaseURL)))
+	} else {
+		slog.Warn("GOVEE_API_KEY not set: andons are virtual only")
+	}
+	a := &app.App{
+		Cfg: app.Config{
+			EmailDomain:     env("ALLOWED_EMAIL_DOMAIN", "busseinc.com"),
+			AdminEmails:     split(os.Getenv("ADMIN_EMAILS")),
+			AutoCreateUsers: os.Getenv("AUTO_CREATE_USERS") == "true",
+			SessionTTL:      30 * 24 * time.Hour,
+			KioskTTL:        365 * 24 * time.Hour,
+			PublicURL:       strings.TrimRight(env("PUBLIC_URL", "http://localhost:3000"), "/"),
+			CodeResendGap:   30 * time.Second,
+			IdleGreen:       os.Getenv("ANDON_IDLE_GREEN") == "true",
+		},
+		Store: st, Mail: mailer, Hub: hub.New(), Lights: lights, Ops: ops, Now: time.Now,
+	}
+	go a.RunScheduler(ctx, 15*time.Second)
+	a.RefreshAndons(ctx)
+
+	f := httpapi.New(a, httpapi.Options{SecureCookies: os.Getenv("SECURE_COOKIES") == "true"})
+	go func() {
+		<-ctx.Done()
+		_ = f.ShutdownWithTimeout(5 * time.Second)
+	}()
+	addr := env("HTTP_ADDR", ":8080")
+	slog.Info("listening", "addr", addr)
+	return f.Listen(addr)
+}
+
+func runImport(args []string) error {
+	fs := flag.NewFlagSet("import", flag.ExitOnError)
+	dir := fs.String("dir", "./export", "sfiq-export output directory")
+	dry := fs.Bool("dry", false, "print what would be imported, write nothing")
+	_ = fs.Parse(args)
+	r, err := importer.Load(*dir, split(os.Getenv("ADMIN_EMAILS")), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("queues %d, stations %d, andons %d, users %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users))
+	for _, w := range r.Warnings {
+		fmt.Println("warning:", w)
+	}
+	if *dry {
+		for _, q := range r.Queues {
+			fmt.Printf("  queue %-36s warn %4ds/%4ds  escalate %5ds  notify %v\n", q.Name, q.WaitingWarnAfter, q.AssignedWarnAfter, q.AutoEscalateAfter, q.Notify["0"])
+		}
+		for _, a := range r.Andons {
+			fmt.Printf("  andon %-22s %-24s queues %v\n", a.Name, a.GoveeDevice, a.QueueIDs)
+		}
+		return nil
+	}
+	ctx := context.Background()
+	st, err := openStore(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer st.Close(ctx)
+	if err := writeImport(ctx, st, r); err != nil {
+		return err
+	}
+	fmt.Println("import complete")
+	return nil
+}
+
+func importInto(ctx context.Context, st *store.Store, dir string) error {
+	r, err := importer.Load(dir, split(os.Getenv("ADMIN_EMAILS")), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	slog.Info("seeded from export", "queues", len(r.Queues), "stations", len(r.Stations), "andons", len(r.Andons), "users", len(r.Users))
+	return writeImport(ctx, st, r)
+}
+
+// writeImport upserts imported config. Imported values overwrite admin edits
+// for the same ids (MVP); users already in the DB keep their id.
+func writeImport(ctx context.Context, st *store.Store, r importer.Result) error {
+	for _, q := range r.Queues {
+		if err := st.Queues.Put(ctx, q); err != nil {
+			return err
+		}
+	}
+	for _, s := range r.Stations {
+		if err := st.Stations.Put(ctx, s); err != nil {
+			return err
+		}
+	}
+	for _, a := range r.Andons {
+		if err := st.Andons.Put(ctx, a); err != nil {
+			return err
+		}
+	}
+	for _, u := range r.Users {
+		if existing, err := store.One(ctx, st.Users, store.Filter{"email": {u.Email}}); err == nil {
+			u.ID, u.CreatedAt = existing.ID, existing.CreatedAt
+		}
+		if err := st.Users.Put(ctx, u); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func env(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func split(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.ToLower(strings.TrimSpace(p)); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// loadDotEnv sets KEY=VALUE lines from path for keys not already set.
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
+		if _, set := os.LookupEnv(k); !set {
+			os.Setenv(k, v)
+		}
+	}
+}
