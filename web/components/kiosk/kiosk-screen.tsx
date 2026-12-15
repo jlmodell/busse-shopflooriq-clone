@@ -40,6 +40,7 @@ import {
 import { BusseLogo } from "@/components/busse-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { RaiseTicket } from "./raise-ticket";
+import { TimerPanel } from "@/components/timers/timer-panel";
 
 const POLL_MS = 5000;
 
@@ -677,6 +678,8 @@ export function KioskScreen() {
             })
           )}
         </section>
+
+        <TimerPanel stationId={view.station.id} />
       </div>
 
       {raising ? (

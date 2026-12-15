@@ -344,3 +344,59 @@ export function pairStation(stationId: string): Promise<Pairing> {
     expect: 200,
   });
 }
+
+// ---- timers (added by Claude, 3.4) ----
+
+export type Timer = {
+  id: string;
+  name: string;
+  stationIds: string[];
+  calendarId: string;
+  active: boolean;
+  notGoodReasons: string[];
+};
+
+export type TimerRunStatus = "running" | "paused" | "completed" | "cancelled" | "imported";
+
+export type TimerRun = {
+  id: string;
+  timerId: string;
+  timerName: string;
+  stationId: string;
+  stationName: string;
+  lot: string;
+  item: string;
+  lotNumber: string;
+  qty: number;
+  unit: string;
+  startedAt: string;
+  completedAt?: string;
+  status: TimerRunStatus;
+  good: boolean;
+  notGoodReason?: string;
+  segments?: { start: string; end?: string }[];
+  workedSeconds: number;
+  wallSeconds: number;
+};
+
+export type TimerRunCommand = { action: "pause" | "resume" | "complete" | "cancel"; good?: boolean; reason?: string };
+
+/** GET /timers?station= — active timers usable at a station (kiosks: their own). */
+export async function listTimers(station?: string): Promise<Timer[]> {
+  return assertList(await request<unknown>(`/timers${queryString({ station })}`, { expect: "2xx" }), "Timer");
+}
+
+/** GET /timer-runs?station= — running and paused runs. */
+export async function listOpenRuns(station?: string): Promise<TimerRun[]> {
+  return assertList(await request<unknown>(`/timer-runs${queryString({ station })}`, { expect: "2xx" }), "TimerRun");
+}
+
+/** POST /timer-runs — 201; 409 timer_busy (that timer already runs a lot here); 422 lot_required. */
+export function startRun(body: { timerId: string; stationId: string; lot: string }): Promise<TimerRun> {
+  return request<TimerRun>("/timer-runs", { method: "POST", body, expect: 201 });
+}
+
+/** POST /timer-runs/:id/actions — 422 reason_required when completing "not good" without a reason. */
+export function actOnRun(id: string, command: TimerRunCommand): Promise<TimerRun> {
+  return request<TimerRun>(`/timer-runs/${encodeURIComponent(id)}/actions`, { method: "POST", body: command, expect: 200 });
+}

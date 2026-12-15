@@ -88,6 +88,23 @@ func LoadTimers(dir string, r Result, loc *time.Location, now time.Time) ([]mode
 		breaks[c.ID] = b
 	}
 
+	// Real timer placement per station (fallback: stations seen in history).
+	var status []struct {
+		Station struct {
+			ID     int `json:"Id"`
+			Timers []struct {
+				TimerID int `json:"TimerId"`
+			}
+		}
+	}
+	placed := map[string][]string{}
+	if err := readJSON(dir, "api_Station_GetAllStatus.json", &status); err == nil {
+		for _, x := range status {
+			for _, tm := range x.Station.Timers {
+				placed[ID("t", tm.TimerID)] = append(placed[ID("t", tm.TimerID)], ID("s", x.Station.ID))
+			}
+		}
+	}
 	var outT []model.Timer
 	var outR []model.TimerRun
 	for _, t := range timers {
@@ -125,6 +142,9 @@ func LoadTimers(dir string, r Result, loc *time.Location, now time.Time) ([]mode
 		ids := make([]string, 0, len(stations))
 		for s := range stations {
 			ids = append(ids, s)
+		}
+		if p, ok := placed[tid]; ok {
+			ids = append([]string(nil), p...)
 		}
 		sort.Strings(ids)
 		outT = append(outT, model.Timer{ID: tid, Name: strings.TrimSpace(t.Name), StationIDs: ids, CalendarID: calID, NotGoodReasons: DefaultNotGoodReasons,
