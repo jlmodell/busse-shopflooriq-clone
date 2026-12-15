@@ -49,27 +49,37 @@ test("a required reason blocks the call", () => {
 test("a quick pick fills the reason and submits once", () => {
   const { onSubmit } = renderRaise();
   fireEvent.click(screen.getByRole("button", { name: "Missing piece" }));
-  expect(screen.getByRole("button", { name: "Missing piece" }).getAttribute("aria-pressed")).toBe(
-    "true",
-  );
+  expect(
+    screen
+      .getByRole("button", { name: "Missing piece" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
   const call = screen.getByRole("button", { name: "Call Parts" });
   fireEvent.click(call);
   fireEvent.click(call);
   expect(onSubmit).toHaveBeenCalledTimes(1);
-  expect(onSubmit).toHaveBeenCalledWith({ reason: "Missing piece", note: "" });
+  expect(onSubmit).toHaveBeenCalledWith({ reason: "Missing piece", note: "", files: [] });
 });
 
 test("requireConfirm shows the reason before the call", () => {
   const { onSubmit } = renderRaise({ requireConfirm: true });
-  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Wrong fixture" } });
-  fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "bay 2" } });
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "Wrong fixture" },
+  });
+  fireEvent.change(screen.getByLabelText("Note (optional)"), {
+    target: { value: "bay 2" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Review call" }));
   expect(onSubmit).not.toHaveBeenCalled();
   expect(screen.getByText("Call Parts?")).toBeTruthy();
   expect(screen.getByText("Reason: Wrong fixture")).toBeTruthy();
   expect(screen.getByText("Note: bay 2")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Call now" }));
-  expect(onSubmit).toHaveBeenCalledWith({ reason: "Wrong fixture", note: "bay 2" });
+  expect(onSubmit).toHaveBeenCalledWith({
+    reason: "Wrong fixture",
+    note: "bay 2",
+    files: [],
+  });
 });
 
 test("a pending call ignores another tap", () => {
@@ -88,5 +98,7 @@ test("a pending call ignores another tap", () => {
 
 test("shows a server 409 on the sheet", () => {
   renderRaise({ error: "409: an open ticket already exists" });
-  expect(screen.getByRole("alert").textContent).toBe("409: an open ticket already exists");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "409: an open ticket already exists",
+  );
 });

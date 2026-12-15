@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { reasonReady } from "@/lib/kiosk/board";
+import { FilePicker } from "@/components/files/file-picker";
 
 export type RaiseQueue = {
   id: string;
@@ -12,8 +13,7 @@ export type RaiseQueue = {
 
 /**
  * Reason, optional note, then the call.
- * TODO(photo): no upload until POST /tickets accepts an attachment.
- * NewTicket is {stationId, queueId, reason, note} only.
+ * Photos/files are chosen here and uploaded right after the request is made.
  */
 export function RaiseTicket({
   queue,
@@ -27,11 +27,12 @@ export function RaiseTicket({
   requireConfirm: boolean;
   pending: boolean;
   error: string | null;
-  onSubmit: (input: { reason: string; note: string }) => void;
+  onSubmit: (input: { reason: string; note: string; files: File[] }) => void;
   onClose: () => void;
 }) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [step, setStep] = useState<"edit" | "confirm">("edit");
   const [localError, setLocalError] = useState<string | null>(null);
   const lock = useRef(false);
@@ -46,7 +47,7 @@ export function RaiseTicket({
     if (lock.current || pending) {
       return;
     }
-    const next = { reason: reason.trim(), note: note.trim() };
+    const next = { reason: reason.trim(), note: note.trim(), files };
     if (!reasonReady(queue.reasonRequired, next.reason)) {
       setLocalError("A reason is required.");
       return;
@@ -84,7 +85,9 @@ export function RaiseTicket({
           <p className="text-2xl">
             Reason: {reason.trim() === "" ? "None" : reason.trim()}
           </p>
-          {note.trim() !== "" ? <p className="text-2xl">Note: {note.trim()}</p> : null}
+          {note.trim() !== "" ? (
+            <p className="text-2xl">Note: {note.trim()}</p>
+          ) : null}
           <div className="mt-auto grid grid-cols-2 gap-4">
             <button
               type="button"
@@ -158,8 +161,18 @@ export function RaiseTicket({
             />
           </label>
 
-          <button type="submit" disabled={pending} className="kiosk-primary mt-auto text-3xl">
-            {pending ? "Calling…" : requireConfirm ? "Review call" : `Call ${queue.name}`}
+          <FilePicker files={files} onChange={setFiles} big />
+
+          <button
+            type="submit"
+            disabled={pending}
+            className="kiosk-primary mt-auto text-3xl"
+          >
+            {pending
+              ? "Calling…"
+              : requireConfirm
+                ? "Review call"
+                : `Call ${queue.name}`}
           </button>
         </form>
       )}

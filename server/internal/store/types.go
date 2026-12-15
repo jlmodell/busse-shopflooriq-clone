@@ -22,4 +22,5 @@ type (
 	auditT     = model.AuditEntry
 	outboxT    = model.OutboxMessage
 	groupT     = model.Group
+	attachT    = model.Attachment
 )

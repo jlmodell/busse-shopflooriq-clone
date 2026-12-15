@@ -363,3 +363,17 @@ type Group struct {
 }
 
 func (g Group) GetID() string { return g.ID }
+
+// Attachment holds a file's bytes (kept in Mongo so backups cover it).
+type Attachment struct {
+	ID        string    `json:"id" bson:"_id"`
+	TicketID  string    `json:"ticketId" bson:"ticketId"`
+	Name      string    `json:"name" bson:"name"`
+	Type      string    `json:"type" bson:"type"`
+	Size      int       `json:"size" bson:"size"`
+	By        string    `json:"by" bson:"by"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	Data      []byte    `json:"-" bson:"data"`
+}
+
+func (a Attachment) GetID() string { return a.ID }

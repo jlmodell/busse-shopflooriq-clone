@@ -86,6 +86,8 @@ export type Ticket = {
   level: number;
   /** "sfiq" on imported history. Live tickets omit it. */
   source?: string;
+  /** Photos and documents (POST /tickets/:id/files). */
+  files?: { id: string; name: string; type: string; size: number; by: string; at: string }[];
 };
 
 /**

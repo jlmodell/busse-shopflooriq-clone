@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"sort"
@@ -45,7 +46,7 @@ type Server struct {
 // New builds the Fiber app.
 func New(a *app.App, opts Options) *fiber.App {
 	s := &Server{App: a, Opts: opts}
-	f := fiber.New(fiber.Config{ErrorHandler: errorHandler, AppName: "sfiq", Immutable: true}) // Immutable: fasthttp reuses Params/Query buffers otherwise
+	f := fiber.New(fiber.Config{ErrorHandler: errorHandler, AppName: "sfiq", Immutable: true, BodyLimit: 20 << 20}) // Immutable: fasthttp reuses Params/Query buffers otherwise
 
 	f.Get("/healthz", s.health)
 
@@ -82,6 +83,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/tickets", s.listTickets)
 	authd.Post("/tickets", s.createTicket)
 	authd.Post("/tickets/:id/actions", s.act)
+	authd.Post("/tickets/:id/files", s.addFile)
+	authd.Get("/files/:id", s.getFile)
 	authd.Post("/queues/:id/presence", s.presence)
 	authd.Get("/stream", s.stream)
 
@@ -210,6 +213,12 @@ func errorHandler(c fiber.Ctx, err error) error {
 		status, code = 422, "reason_required"
 	case errors.Is(err, ticket.ErrCancelNotAllowed):
 		status, code = 422, "cancel_not_allowed"
+	case errors.Is(err, app.ErrFileTooBig):
+		status, code = 413, "file_too_big"
+	case errors.Is(err, app.ErrFileType):
+		status, code = 415, "file_type"
+	case errors.Is(err, app.ErrTooManyFiles):
+		status, code = 422, "too_many_files"
 	case errors.Is(err, app.ErrTaken):
 		status, code = 409, "taken"
 	case errors.Is(err, app.ErrTimerBusy):
@@ -1104,4 +1113,46 @@ func (s *Server) myAlerts(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{"alerts": items})
+}
+
+// addFile takes multipart field "file" (one per call).
+func (s *Server) addFile(c fiber.Ctx) error {
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return badRequest("multipart form with a \"file\" field required")
+	}
+	if fh.Size > app.MaxFileBytes {
+		return app.ErrFileTooBig
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, app.MaxFileBytes+1))
+	if err != nil {
+		return err
+	}
+	t, err := s.App.AddFile(c.Context(), principal(c), c.Params("id"), fh.Filename, data)
+	if err != nil {
+		return err
+	}
+	return c.Status(http.StatusCreated).JSON(t)
+}
+
+func (s *Server) getFile(c fiber.Ctx) error {
+	f, err := s.App.GetFile(c.Context(), principal(c), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	disp := "attachment"
+	if strings.HasPrefix(f.Type, "image/") || f.Type == "application/pdf" {
+		disp = "inline"
+	}
+	c.Set("Content-Type", f.Type)
+	c.Set("Content-Disposition", disp+"; filename*=UTF-8''"+url.PathEscape(f.Name))
+	c.Set("X-Content-Type-Options", "nosniff")
+	c.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+	c.Set("Cache-Control", "private, max-age=86400")
+	return c.Send(f.Data)
 }

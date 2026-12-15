@@ -6,6 +6,7 @@ import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBar } from "@/components/status/status-bar";
+import { TicketFiles } from "@/components/files/ticket-files";
 import {
   actOnTicket,
   errorMessage,
@@ -18,7 +19,14 @@ import {
   streamUrl,
   type UserName,
 } from "@/lib/api/client";
-import { ApiError, type Queue, type Station, type Ticket, type TicketAction, type User } from "@/lib/api/types";
+import {
+  ApiError,
+  type Queue,
+  type Station,
+  type Ticket,
+  type TicketAction,
+  type User,
+} from "@/lib/api/types";
 import {
   ACTION_LABEL,
   actionsFor,
@@ -42,7 +50,11 @@ type Loaded = {
   tickets: Ticket[];
 };
 
-type Pending = { ticket: Ticket; action: TicketAction; input: "result" | "reason" | "queue" };
+type Pending = {
+  ticket: Ticket;
+  action: TicketAction;
+  input: "result" | "reason" | "queue";
+};
 
 const TONE: Record<ReturnType<typeof levelTone>, string> = {
   normal: "border-line bg-card text-ink",
@@ -56,7 +68,9 @@ export function BoardScreen() {
   const [signedOut, setSignedOut] = useState(false);
   const [filter, setFilter] = useState<BoardFilter>("mine");
   const [now, setNow] = useState(() => new Date());
-  const [link, setLink] = useState<"connecting" | "live" | "polling">("connecting");
+  const [link, setLink] = useState<"connecting" | "live" | "polling">(
+    "connecting",
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [text, setText] = useState("");
@@ -74,7 +88,8 @@ export function BoardScreen() {
       try {
         const session = await me();
         if (!session.user) {
-          if (!cancelled) setError("The board needs a person sign-in, not a station tablet.");
+          if (!cancelled)
+            setError("The board needs a person sign-in, not a station tablet.");
           return;
         }
         const [queues, stations, users, tickets] = await Promise.all([
@@ -102,7 +117,10 @@ export function BoardScreen() {
   }, []);
 
   const visible = useMemo(
-    () => (data ? queueIdsFor(filter, data.user.queueIds, data.queues) : new Set<string>()),
+    () =>
+      data
+        ? queueIdsFor(filter, data.user.queueIds, data.queues)
+        : new Set<string>(),
     [data, filter],
   );
 
@@ -115,7 +133,9 @@ export function BoardScreen() {
     let poll: number | undefined;
     const refresh = () =>
       listTickets({ status: "open" })
-        .then((tickets) => !closed && setData((d) => (d ? { ...d, tickets } : d)))
+        .then(
+          (tickets) => !closed && setData((d) => (d ? { ...d, tickets } : d)),
+        )
         .catch(() => undefined);
     const startPoll = () => {
       if (closed) return;
@@ -138,7 +158,18 @@ export function BoardScreen() {
         return;
       }
       if (typeof t?.id !== "string") return;
-      setData((d) => (d ? { ...d, tickets: applyBoardEvent(d.tickets, t, new Set(d.queues.map((q) => q.id))) } : d));
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              tickets: applyBoardEvent(
+                d.tickets,
+                t,
+                new Set(d.queues.map((q) => q.id)),
+              ),
+            }
+          : d,
+      );
     };
     source.addEventListener("ticket.created", onTicket);
     source.addEventListener("ticket.updated", onTicket);
@@ -164,7 +195,11 @@ export function BoardScreen() {
     return (
       <Frame>
         <p>
-          You are signed out. <Link className="underline" href="/login">Sign in</Link> to see the board.
+          You are signed out.{" "}
+          <Link className="underline" href="/login">
+            Sign in
+          </Link>{" "}
+          to see the board.
         </p>
       </Frame>
     );
@@ -172,31 +207,59 @@ export function BoardScreen() {
   if (error) {
     return (
       <Frame>
-        <p role="alert" className="text-destructive">{error}</p>
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
       </Frame>
     );
   }
   if (!data) {
-    return <Frame><p className="text-muted-foreground">Loading board…</p></Frame>;
+    return (
+      <Frame>
+        <p className="text-muted-foreground">Loading board…</p>
+      </Frame>
+    );
   }
 
   const queueById = new Map(data.queues.map((q) => [q.id, q]));
-  const stationName = (id: string) => data.stations.find((s) => s.id === id)?.name ?? id;
+  const stationName = (id: string) =>
+    data.stations.find((s) => s.id === id)?.name ?? id;
   const userName = (id: string) =>
-    id === data.user.id ? "you" : (data.users.find((u) => u.id === id)?.name ?? "someone");
+    id === data.user.id
+      ? "you"
+      : (data.users.find((u) => u.id === id)?.name ?? "someone");
   const shown = sortBoard(data.tickets.filter((t) => visible.has(t.queueId)));
-  const myQueues = data.user.queueIds.map((id) => queueById.get(id)).filter((q): q is Queue => !!q);
+  const myQueues = data.user.queueIds
+    .map((id) => queueById.get(id))
+    .filter((q): q is Queue => !!q);
 
-  async function run(ticket: Ticket, action: TicketAction, extra: { result?: string; reason?: string; toQueueId?: string } = {}) {
+  async function run(
+    ticket: Ticket,
+    action: TicketAction,
+    extra: { result?: string; reason?: string; toQueueId?: string } = {},
+  ) {
     setBusy(ticket.id);
     setBanner(null);
     try {
       const updated = await actOnTicket(ticket.id, { action, ...extra });
-      setData((d) => (d ? { ...d, tickets: applyBoardEvent(d.tickets, updated, new Set(d.queues.map((q) => q.id))) } : d));
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              tickets: applyBoardEvent(
+                d.tickets,
+                updated,
+                new Set(d.queues.map((q) => q.id)),
+              ),
+            }
+          : d,
+      );
       setPending(null);
       setText("");
     } catch (err) {
-      setBanner(errorMessage(err, `Could not ${ACTION_LABEL[action].toLowerCase()}.`));
+      setBanner(
+        errorMessage(err, `Could not ${ACTION_LABEL[action].toLowerCase()}.`),
+      );
     } finally {
       setBusy(null);
     }
@@ -226,7 +289,10 @@ export function BoardScreen() {
                   ? {
                       ...x,
                       onlineUserIds: online
-                        ? [...x.onlineUserIds.filter((id) => id !== d.user.id), d.user.id]
+                        ? [
+                            ...x.onlineUserIds.filter((id) => id !== d.user.id),
+                            d.user.id,
+                          ]
                         : x.onlineUserIds.filter((id) => id !== d.user.id),
                     }
                   : x,
@@ -244,22 +310,39 @@ export function BoardScreen() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-medium">Responder board</h1>
         <span className="text-xs text-muted-foreground" aria-live="polite">
-          {link === "live" ? "● Live" : link === "polling" ? "Refreshing every 5 s" : "Connecting…"}
+          {link === "live"
+            ? "● Live"
+            : link === "polling"
+              ? "Refreshing every 5 s"
+              : "Connecting…"}
         </span>
       </div>
 
       <StatusBar />
 
       <nav aria-label="Queue filter" className="flex flex-wrap gap-1">
-        {myQueues.length > 0 && <FilterChip active={filter === "mine"} onClick={() => setFilter("mine")}>My queues</FilterChip>}
-        <FilterChip active={filter === "all"} onClick={() => setFilter("all")}>All</FilterChip>
+        {myQueues.length > 0 && (
+          <FilterChip
+            active={filter === "mine"}
+            onClick={() => setFilter("mine")}
+          >
+            My queues
+          </FilterChip>
+        )}
+        <FilterChip active={filter === "all"} onClick={() => setFilter("all")}>
+          All
+        </FilterChip>
         {data.queues
           .slice()
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((q) => {
             const n = data.tickets.filter((t) => t.queueId === q.id).length;
             return (
-              <FilterChip key={q.id} active={filter === q.id} onClick={() => setFilter(q.id)}>
+              <FilterChip
+                key={q.id}
+                active={filter === q.id}
+                onClick={() => setFilter(q.id)}
+              >
                 {q.name}
                 {n > 0 ? ` (${n})` : ""}
               </FilterChip>
@@ -268,12 +351,21 @@ export function BoardScreen() {
       </nav>
 
       {myQueues.length > 0 && (
-        <section aria-label="My availability" className="flex flex-wrap items-center gap-2 text-sm">
+        <section
+          aria-label="My availability"
+          className="flex flex-wrap items-center gap-2 text-sm"
+        >
           <span className="text-muted-foreground">Available for:</span>
           {myQueues.map((q) => {
             const on = isOnline(q, data.user.id);
             return (
-              <Button key={q.id} size="sm" variant={on ? "default" : "outline"} onClick={() => void togglePresence(q)} aria-pressed={on}>
+              <Button
+                key={q.id}
+                size="sm"
+                variant={on ? "default" : "outline"}
+                onClick={() => void togglePresence(q)}
+                aria-pressed={on}
+              >
                 {on ? "✓ " : ""}
                 {q.name}
               </Button>
@@ -283,32 +375,52 @@ export function BoardScreen() {
       )}
 
       {banner && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
           {banner}
         </p>
       )}
 
       {shown.length === 0 ? (
-        <p className="py-10 text-center text-muted-foreground">No open requests. 🎉</p>
+        <p className="py-10 text-center text-muted-foreground">
+          No open requests. 🎉
+        </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {shown.map((t) => {
             const q = queueById.get(t.queueId);
             const tone = levelTone(t.level);
-            const actions = actionsFor(t, data.user.id, q?.cancelAllowed === true);
+            const actions = actionsFor(
+              t,
+              data.user.id,
+              q?.cancelAllowed === true,
+            );
             const isPending = pending?.ticket.id === t.id;
             return (
-              <li key={t.id} className={`rounded-lg border-2 p-3 ${TONE[tone]}`}>
+              <li
+                key={t.id}
+                className={`rounded-lg border-2 p-3 ${TONE[tone]}`}
+              >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-lg font-semibold">
-                      {stationName(t.stationId)} <span className="font-normal text-muted-foreground">→ {q?.name ?? t.queueId}</span>
+                      {stationName(t.stationId)}{" "}
+                      <span className="font-normal text-muted-foreground">
+                        → {q?.name ?? t.queueId}
+                      </span>
                     </p>
                     {t.reason && <p className="text-base">{t.reason}</p>}
-                    {t.note && <p className="text-sm text-muted-foreground">{t.note}</p>}
+                    {t.note && (
+                      <p className="text-sm text-muted-foreground">{t.note}</p>
+                    )}
+                    <TicketFiles ticket={t} />
                   </div>
                   <div className="text-right text-sm">
-                    <p className="font-mono text-base">{ticketAge(t.createdAt, now)}</p>
+                    <p className="font-mono text-base">
+                      {ticketAge(t.createdAt, now)}
+                    </p>
                     <p>
                       {statusLabel(t.status)}
                       {t.assigneeId ? ` · ${userName(t.assigneeId)}` : ""}
@@ -356,9 +468,20 @@ export function BoardScreen() {
                       <Input
                         autoFocus
                         className="max-w-sm"
-                        aria-label={pending.input === "result" ? "Result" : "Reason"}
-                        placeholder={pending.input === "result" ? "What was done?" : "Why reject?"}
-                        list={pending.input === "result" && (q?.results.length ?? 0) > 0 ? `results-${q?.id}` : undefined}
+                        aria-label={
+                          pending.input === "result" ? "Result" : "Reason"
+                        }
+                        placeholder={
+                          pending.input === "result"
+                            ? "What was done?"
+                            : "Why reject?"
+                        }
+                        list={
+                          pending.input === "result" &&
+                          (q?.results.length ?? 0) > 0
+                            ? `results-${q?.id}`
+                            : undefined
+                        }
                         value={text}
                         onChange={(e) => setText(e.target.value)}
                       />
@@ -370,10 +493,19 @@ export function BoardScreen() {
                         ))}
                       </datalist>
                     )}
-                    <Button type="submit" size="sm" disabled={busy === t.id || text.trim() === ""}>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={busy === t.id || text.trim() === ""}
+                    >
                       {ACTION_LABEL[pending.action]}
                     </Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setPending(null)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setPending(null)}
+                    >
                       Back
                     </Button>
                   </form>
@@ -384,7 +516,13 @@ export function BoardScreen() {
                         <Button
                           key={a}
                           size="lg"
-                          variant={a === "accept" || a === "complete" || a === "start" ? "default" : a === "reject" || a === "cancel" ? "destructive" : "outline"}
+                          variant={
+                            a === "accept" || a === "complete" || a === "start"
+                              ? "default"
+                              : a === "reject" || a === "cancel"
+                                ? "destructive"
+                                : "outline"
+                          }
                           disabled={busy === t.id}
                           onClick={() => press(t, a)}
                         >
@@ -406,18 +544,32 @@ export function BoardScreen() {
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <SiteChrome current="/board">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">{children}</div>
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">
+        {children}
+      </div>
     </SiteChrome>
   );
 }
 
-function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={active ? "rounded-md bg-foreground px-2.5 py-1 text-sm text-background" : "rounded-md border px-2.5 py-1 text-sm text-muted-foreground hover:bg-muted"}
+      className={
+        active
+          ? "rounded-md bg-foreground px-2.5 py-1 text-sm text-background"
+          : "rounded-md border px-2.5 py-1 text-sm text-muted-foreground hover:bg-muted"
+      }
     >
       {children}
     </button>

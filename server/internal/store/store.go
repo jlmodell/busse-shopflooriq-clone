@@ -47,6 +47,7 @@ type Store struct {
 	Audit         Repo[model.AuditEntry]
 	Outbox        Repo[model.OutboxMessage]
 	Groups        Repo[model.Group]
+	Attachments   Repo[model.Attachment]
 	Close         func(context.Context) error
 }
 

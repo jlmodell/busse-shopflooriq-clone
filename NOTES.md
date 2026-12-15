@@ -22,7 +22,13 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: 3.7 + 4.1 Windows desktop app (one exe)
+### 2026-12-15 — CLAUDE: photos & files on requests
+- `POST /api/v1/tickets/:id/files` (multipart `file`, one per call, 15 MB, 20 per request), `GET /api/v1/files/:id`. Kiosks only for their own station; people any. Bytes in Mongo `attachments` (on-prem, covered by backups); ticket keeps `files[]` refs; `attach` ticket event + SSE update.
+- Types sniffed server-side: images (jpeg/png/gif/webp/heic), PDF, txt/csv, xlsx/xls/docx/doc. No SVG/HTML. Served with nosniff + sandbox CSP; images/PDF inline, others download.
+- Web: raise sheet has "📎 Add photo or file" (camera on tablets); uploads after the call goes out so photos never delay it. Board + kiosk show thumbnails/docs with "📎 Add". Big photos shrunk to 1920 px JPEG client-side.
+- Next: ladder editor. **Jeff: keep it general enough for document routing** (a request type whose "ticket" is a document moving through approvers) — note for design.
+
+## 2026-12-15 — CLAUDE: 3.7 + 4.1 Windows desktop app (one exe)
 - `desktop/` (own Go module, pure Go): WebView2 window with the whole site + tray icon + Windows pop-ups (On my way / Accept / Open board → `/act/<token>?do=`; `?do` only from pop-ups, never emails). Starts with Windows (tray toggle), server address baked in via `SFIQ_SERVER_URL` repo variable, overridable in tray → Server address (`%APPDATA%\BusseShopFloor\config.json`). No `.env`, nothing runs locally.
 - Server: `Authorization: Bearer` accepted; `POST /me/desktop-token` (180-day session), `GET /me/alerts`. Web: `/desktop/link`, login `?next=`.
 - `.github/workflows/desktop.yml`: on `v*` tags builds `BusseShopFloor-x64.exe` + `-x86.exe` on windows-latest, smoke-tests `-version`, attaches to the release with SHA256SUMS.
@@ -574,3 +580,5 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Operators have mailboxes. Email-code login applies to them. Kiosk tokens stay for shared tablets | Jeff |
 | 2026-12-15 | No phone or web push. Floor alerts are email via SMTP2GO. Ops alerts stay on the webhook already decided | Jeff |
 | 2026-12-15 | Timers are in use. Determine their purpose from the Shop Floor IQ export (timer config and history) before designing them | Jeff |
+
+- 2026-12-15 — Jeff: ladder editor should also serve document routing later; design the flow model to allow it.

@@ -56,6 +56,17 @@ type Ticket struct {
 	Source     string    `json:"source,omitempty" bson:"source,omitempty"`   // "sfiq" for imported history
 	RungAt     time.Time `json:"rungAt,omitzero" bson:"rungAt,omitempty"`    // when the current rung (or last repeat ping) fired
 	Reached    []string  `json:"reached,omitempty" bson:"reached,omitempty"` // emails reached so far (cumulative)
+	Files      []FileRef `json:"files,omitempty" bson:"files,omitempty"`     // photos and documents
+}
+
+// FileRef points at an attachment stored separately (model.Attachment).
+type FileRef struct {
+	ID   string    `json:"id" bson:"id"`
+	Name string    `json:"name" bson:"name"`
+	Type string    `json:"type" bson:"type"`
+	Size int       `json:"size" bson:"size"`
+	By   string    `json:"by" bson:"by"`
+	At   time.Time `json:"at" bson:"at"`
 }
 
 // Open reports whether the ticket still needs work.
