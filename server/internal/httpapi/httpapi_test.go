@@ -45,12 +45,20 @@ type env struct {
 	a      *app.App
 	mail   *mail.Capture
 	lights *fakeLights
-	now    *time.Time
+	clock  *testClock
 }
+
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) Now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *testClock) Add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }
 
 func setup(t *testing.T) *env {
 	t.Helper()
-	now := time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)
+	clock := &testClock{t: time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)}
 	st := store.NewMemory()
 	ctx := context.Background()
 	_ = st.Queues.Put(ctx, model.Queue{ID: "parts", Name: "Parts Request", ReasonRequired: true, Reasons: []string{"Missing parts"},
@@ -63,9 +71,9 @@ func setup(t *testing.T) *env {
 	lights := &fakeLights{got: map[string]string{}}
 	a := &app.App{
 		Cfg:   app.Config{EmailDomain: "busseinc.com", AdminEmails: []string{"jmodell@busseinc.com"}, SessionTTL: 24 * time.Hour, KioskTTL: 90 * 24 * time.Hour, PublicURL: "http://sfiq", CodeResendGap: 30 * time.Second},
-		Store: st, Mail: m, Hub: hub.New(), Lights: lights, Now: func() time.Time { return now },
+		Store: st, Mail: m, Hub: hub.New(), Lights: lights, Now: clock.Now,
 	}
-	return &env{t: t, f: New(a, Options{}), a: a, mail: m, lights: lights, now: &now}
+	return &env{t: t, f: New(a, Options{}), a: a, mail: m, lights: lights, clock: clock}
 }
 
 func (e *env) do(method, path, body, cookie string) (*http.Response, map[string]any) {
@@ -108,7 +116,7 @@ func (e *env) login(email string) string {
 	if resp.StatusCode != 202 {
 		e.t.Fatalf("code status %d", resp.StatusCode)
 	}
-	last := e.mail.Sent[len(e.mail.Sent)-1]
+	last := e.mail.Sent()[len(e.mail.Sent())-1]
 	code := codeRe.FindString(last.Subject)
 	resp, body := e.do("POST", "/api/v1/auth/verify", `{"email":"`+email+`","code":"`+code+`"}`, "")
 	if resp.StatusCode != 200 {
@@ -146,8 +154,8 @@ func TestLoginRejectsOtherDomainsAndWrongCode(t *testing.T) {
 func TestUnknownUserGetsNoCodeButSame202(t *testing.T) {
 	e := setup(t)
 	resp, _ := e.do("POST", "/api/v1/auth/code", `{"email":"stranger@busseinc.com"}`, "")
-	if resp.StatusCode != 202 || len(e.mail.Sent) != 0 {
-		t.Fatalf("status %d, sent %d", resp.StatusCode, len(e.mail.Sent))
+	if resp.StatusCode != 202 || len(e.mail.Sent()) != 0 {
+		t.Fatalf("status %d, sent %d", resp.StatusCode, len(e.mail.Sent()))
 	}
 }
 
@@ -204,13 +212,13 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 	}
 
 	// 6 minutes later the tick escalates to level 1: leads emailed, andon red
-	*e.now = e.now.Add(6 * time.Minute)
+	e.clock.Add(6 * time.Minute)
 	if err := e.a.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.lights.state("55:24") == "red" })
 	waitFor(t, func() bool {
-		for _, m := range e.mail.Sent {
+		for _, m := range e.mail.Sent() {
 			if strings.Contains(m.Subject, "OVERDUE") && m.To[0] == "leads@busseinc.com" {
 				return true
 			}

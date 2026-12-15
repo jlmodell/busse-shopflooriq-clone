@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/smtp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -53,10 +54,22 @@ func (Log) Send(_ context.Context, m Message) error {
 	return nil
 }
 
-// Capture records messages (tests).
-type Capture struct{ Sent []Message }
+// Capture records messages (tests). Safe for concurrent use.
+type Capture struct {
+	mu   sync.Mutex
+	sent []Message
+}
 
 func (c *Capture) Send(_ context.Context, m Message) error {
-	c.Sent = append(c.Sent, m)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sent = append(c.sent, m)
 	return nil
+}
+
+// Sent returns a copy of the messages so far.
+func (c *Capture) Sent() []Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Message(nil), c.sent...)
 }
