@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { SiteHeader } from "@/components/site-header";
+import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import {
   errorMessage,
@@ -17,10 +17,10 @@ import {
 import { ApiError, type Andon, type Queue, type Station } from "@/lib/api/types";
 
 const DOT: Record<string, string> = {
-  green: "bg-green-500",
-  yellow: "bg-amber-400",
-  red: "bg-red-600",
-  off: "bg-zinc-400",
+  green: "bg-saved",
+  yellow: "bg-lamp-amber",
+  red: "bg-bad-line",
+  off: "bg-sand",
 };
 
 type Loaded = { stations: Station[]; andons: Andon[]; queues: Queue[] };
@@ -167,9 +167,8 @@ export function AdminScreen() {
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-svh">
-      <SiteHeader current="/admin" />
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">{children}</main>
-    </div>
+    <SiteChrome current="/admin">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">{children}</div>
+    </SiteChrome>
   );
 }

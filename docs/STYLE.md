@@ -172,11 +172,12 @@ The house palette still applies on the floor. What changes is size and contrast,
 | Waiting | `--check` | Called, nobody has taken it |
 | Accepted | `--ok` | Someone has it |
 | Started | `--teal-wash` | Work is underway |
-| Escalated | `--bad` fill, `--bad-ink` text, `--bad-line` edge | Overdue or level above 0 |
+| Overdue, not yet escalated | `--check` fill, `--lamp-amber` edge | Needs a look |
+| Escalated | `--bad` fill, `--bad-ink` text, `--bad-line` edge | Level above 0 |
 | Saved / completed | `--saved` as text | Confirmation, not a light |
 | Rejected, cancelled | `--muted` | Leave the board; do not light it |
 
-Govee lamps can only show a few colors. When a lamp and a screen both show state, the screen uses the table above and the lamp uses the nearest of green (`ok` / started), amber (`check` / waiting), and red (`bad` / escalated).
+Govee lamps can only show a few colors. When a lamp and a screen both show state, the screen uses the washes above. A lamp dot is too small for those washes, so the dot uses `--saved` (green), `--lamp-amber` (yellow: `#b8860b` light, `#e0b44a` dark), and `--bad-line` (red). Off is `--sand`.
 
 ## Do not
 

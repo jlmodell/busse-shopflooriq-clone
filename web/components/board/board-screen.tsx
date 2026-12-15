@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { SiteHeader } from "@/components/site-header";
+import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,9 +44,9 @@ type Loaded = {
 type Pending = { ticket: Ticket; action: TicketAction; input: "result" | "reason" | "queue" };
 
 const TONE: Record<ReturnType<typeof levelTone>, string> = {
-  normal: "border-border",
-  overdue: "border-amber-500 bg-amber-50 dark:bg-amber-950/30",
-  escalated: "border-red-600 bg-red-50 dark:bg-red-950/30",
+  normal: "border-line bg-card text-ink",
+  overdue: "border-lamp-amber bg-check text-ink",
+  escalated: "border-bad-line bg-bad text-bad-ink",
 };
 
 export function BoardScreen() {
@@ -311,7 +311,7 @@ export function BoardScreen() {
                       {t.assigneeId ? ` · ${userName(t.assigneeId)}` : ""}
                     </p>
                     {tone !== "normal" && (
-                      <p className={tone === "escalated" ? "font-semibold text-red-700" : "font-semibold text-amber-700"}>
+                      <p className="font-semibold">
                         {tone === "escalated" ? "ESCALATED" : "Overdue"}
                       </p>
                     )}
@@ -402,10 +402,9 @@ export function BoardScreen() {
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-svh">
-      <SiteHeader current="/board" />
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">{children}</main>
-    </div>
+    <SiteChrome current="/board">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">{children}</div>
+    </SiteChrome>
   );
 }
 

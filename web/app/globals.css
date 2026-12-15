@@ -31,6 +31,7 @@
   --color-warn: var(--warn);
   --color-ok: var(--ok);
   --color-check: var(--check);
+  --color-lamp-amber: var(--lamp-amber);
   --color-saved: var(--saved);
   --color-page: var(--page);
   --color-control: var(--control);
@@ -101,6 +102,7 @@
   --danger: #8f2d2d;
   --ok: #e5f4ea;
   --check: #f6e4b0;
+  --lamp-amber: #b8860b;
   --focus: #0c3344;
   --zero: #5b6c74;
   --hint-flash: #ffe9a0;
@@ -170,6 +172,7 @@ html[data-theme="dark"],
   --danger: #ffb4b4;
   --ok: #1b4a30;
   --check: #3d3420;
+  --lamp-amber: #e0b44a;
   --focus: #8fd8e4;
   --zero: #8a8a8a;
   --hint-flash: #6b5420;
