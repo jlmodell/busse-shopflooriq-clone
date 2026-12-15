@@ -376,5 +376,5 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Login = 6-digit email code, `@busseinc.com` only; kiosk tokens for shared tablets | Jeff |
 | 2026-12-15 | Commit directly to `main`, small and frequent | Jeff |
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
-| 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt-group addresses configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
+| 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt groups (plain email distribution groups — no paging/SMS) configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
 | 2026-12-15 | IT/ops alerts (scheduler stalled, Govee errors/429s, budget near limit, SMTP failures) go to a webhook set by `OPS_WEBHOOK_URL`; Discord format by default (IT already uses it), Teams supported via `OPS_WEBHOOK_KIND=teams`. Separate from floor ticket notifications. Alerts are deduplicated (same alert at most once per 15 min). | Claude (Jeff delegated) |
