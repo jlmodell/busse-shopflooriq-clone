@@ -174,12 +174,15 @@ func runImport(args []string) error {
 		return err
 	}
 	defer st.Close(ctx)
+	fmt.Println("writing config (queues, stations, lines, lights, users)...")
 	if err := writeImport(ctx, st, r); err != nil {
 		return err
 	}
+	fmt.Printf("writing %d timer runs (takes a minute)...\n", len(runs))
 	if err := writeTimers(ctx, st, timers, runs); err != nil {
 		return err
 	}
+	fmt.Printf("writing %d past requests...\n", len(hist.Tickets))
 	if err := writeHistory(ctx, st, hist); err != nil {
 		return err
 	}
@@ -225,7 +228,7 @@ func writeTimers(ctx context.Context, st *store.Store, timers []model.Timer, run
 		if err := st.TimerRuns.Put(ctx, r); err != nil {
 			return err
 		}
-		if (i+1)%5000 == 0 {
+		if (i+1)%2000 == 0 {
 			fmt.Printf("  timer runs %d/%d\n", i+1, len(runs))
 		}
 	}
