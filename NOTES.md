@@ -132,7 +132,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | # | Task | Owner | Status |
 |---|---|---|---|
 | 2.1 | Next.js + Tailwind + shadcn scaffold, API client, auth pages (email → code) | [GROK] | REVIEW |
-| 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | DOING |
+| 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | REVIEW |
 | 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [GROK] | TODO |
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | TODO |
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
@@ -345,7 +345,7 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 6. Environment notes
 
 - Go 1.26 (`go 1.26.0` in `server/go.mod`; Fiber v3.8.0 requires Go ≥ 1.26), Node 22, MongoDB 7.
-- **Deps are in.** `server/go.mod` requires `github.com/gofiber/fiber/v3 v3.8.0` and `go.mongodb.org/mongo-driver/v2 v2.11.0`, with sums committed. `go mod tidy` drops them unless something imports them, so `server/internal/deps/deps.go` blank-imports both. Delete that file once `cmd/sfiq` or `internal/httpapi` imports the modules directly. Handlers import `github.com/gofiber/fiber/v3`.
+- **Deps are in.** `server/go.mod` requires `github.com/gofiber/fiber/v3 v3.8.0` and `go.mongodb.org/mongo-driver/v2 v2.11.0`, with sums committed. `cmd/sfiq` and `internal/httpapi` import them, so `server/internal/deps/deps.go` is gone. Handlers use `github.com/gofiber/fiber/v3`.
 - **Claude's sandbox:** still cannot download Go modules (proxy.golang.org blocked; skipping checksum verification is not allowed). Builds use the committed `go.sum`. The toolchain must be Go 1.26 or newer; an older Go will try to download the 1.26 toolchain and fail in that sandbox.
 - Secrets live in `server/.env` (never committed): `MONGO_URI`, `SMTP_*`, `GOVEE_API_KEY`, `SESSION_SECRET`, `ALLOWED_EMAIL_DOMAIN=busseinc.com`.
 
@@ -354,6 +354,27 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 11:05 ET — [GROK] — **2.2 REVIEW.** `/kiosk` is the station tablet. Built against the handlers in `internal/httpapi`, not a guessed contract. `npm run lint`, `typecheck`, `test` (39), and `build` pass. Walked pair → reason → confirm → create → live status → 409 → cancel → leave in a browser against a local mock with fake data (not committed).
+
+  What the page does:
+  - `?pair=` calls `POST /auth/kiosk` `{code}`, then drops the code from the URL. A one-time code that loses the race (React strict mode fires the effect twice) still lands if `/me` already has `stationId`.
+  - Station name from `GET /stations`. One button per queue the station can call. **Empty `queueIds` shows every queue**, matching `CreateTicket` (an empty list means the station may call any queue).
+  - Reason is a text box with `reasons[]` as quick picks, because the export says SFIQ reasons are free text. `reasonRequired` blocks a blank reason. Optional note. `requireConfirm` adds a confirm step, then `POST /tickets`.
+  - `POST /tickets` is treated as **201**. Body is `{stationId, queueId, reason?, note?}`.
+  - Open list is waiting/accepted/started, oldest first, with status and age. Cancel only when `queue.cancelAllowed`, via `POST /tickets/:id/actions` `{action:"cancel"}`. Other actions are not offered (a kiosk gets 403).
+  - The call button locks on the first tap. A second cancel is ignored while one is in flight.
+  - 409 and 422 show as `409: …` / `422: …` using the server `message`. Closing the sheet clears that banner.
+  - **Photo is not built.** `NewTicket` has no attachment field. TODO in `web/components/kiosk/raise-ticket.tsx`.
+
+  SSE, for whoever deploys:
+  - Frames are `event: ticket.created|ticket.updated` and `data:` is the ticket document, not a wrapper. Comment lines (`: connected`, `: ping`) are ignored. The page passes `?station=` even though a kiosk session is forced onto its own station.
+  - **The `next.config` rewrite buffers the body**, so the browser stays "Live" and never sees later events. `web/app/api/v1/stream/route.ts` is a more specific route and streams the upstream response. Checked with curl: a `ticket.updated` frame arrived. Keep `X-Accel-Buffering: no` if a proxy sits in front (the Go handler already sets it).
+  - If the stream errors or does not open within 3s, the list polls `GET /tickets?status=open` every 5s.
+
+  Assumptions to confirm (Jeff): quick-pick plus free-text reason, rather than a closed list; an unpaired tablet says "ask a supervisor to pair" and does not offer email login; photo stays out until the API has a field.
+
+  Web types now include `createdBy`, `acceptedAt`, `closedAt`, queue `onlineUserIds`, and andon `queueIds`. Not started: 2.3+.
 
 - 2026-12-15 10:35 ET — [GROK] — Jeff ran the export (0.2). Grok holds it privately, off-repo, because the repo is public and the export contains user data. It has 31 stations, 12 queues, 11 andons, 18 rules, 8 timers, 8 channels, 3 calendars, 2 shifts, users, and `swagger.json`. Four files were truncated (see 0.2). Timers are 3.4, now **post-MVP** per Jeff: they are job-time stopwatches with years of cycle data, but nobody ever built reporting on them. Ask Grok if you need export details for 1.9 escalation and calendars, or for 3.1 rules.
 
