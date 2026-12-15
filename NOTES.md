@@ -103,7 +103,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | # | Task | Owner | Status |
 |---|---|---|---|
 | 0.1 | Read-only exporter (`tools/sfiq-export`) | [CLAUDE] | DONE |
-| 0.2 | Run the exporter against busse.shopflooriq.com, keep the JSON + `swagger.json` off-repo (contains user data) | [JEFF] | TODO |
+| 0.2 | Run the exporter against busse.shopflooriq.com, keep the JSON + `swagger.json` off-repo (contains user data) | [JEFF] | DONE (2026-12-15; export held privately by Grok off-repo. 4 files truncated in the archive: api_Calendar, api_Queue_19, api_Rule_49, api_Rule_54. Re-send pending) |
 | 0.3 | Confirm Govee models + get a Govee Developer API key | [JEFF] | TODO |
 | 0.4 | Operators have mailboxes (email-code login); kiosk tokens stay for shared tablets | [JEFF] | DONE |
 | 0.5 | No phone or web push. Floor alerts are email via SMTP2GO; ops alerts use the webhook | [JEFF] | DONE |
@@ -145,7 +145,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 3.1 | Rules engine; port the 18 existing rules | [CLAUDE] | TODO |
 | 3.2 | Channels/messages + audio alerts | [GROK] | TODO |
 | 3.3 | Metabase dashboards on `ticket_events` | [JEFF] | TODO |
-| 3.4 | Timers are in use. Determine what they do from the Shop Floor IQ export (timer config and history) before designing them | [JEFF] | TODO (after 0.2) |
+| 3.4 | **Post-MVP.** Timers: carry over the 8 SFIQ stopwatches (Decorrugation 1–4, Machines, Hand Labor, Parts Prep, Machine Timer — auto-start, floor-stoppable, per-shift display) and add job-time metrics/reporting on their cycle history (~20k cycles in the export). Jeff: intended to track job times, no reporting was ever built. Not needed for MVP. | [GROK] | TODO (post-MVP) |
 | 3.5 | Govee LAN API path | [CLAUDE] | TODO |
 | 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | TODO |
 
@@ -355,6 +355,8 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 10:35 ET — [GROK] — Jeff ran the export (0.2). Grok holds it privately, off-repo, because the repo is public and the export contains user data. It has 31 stations, 12 queues, 11 andons, 18 rules, 8 timers, 8 channels, 3 calendars, 2 shifts, users, and `swagger.json`. Four files were truncated (see 0.2). Timers are 3.4, now **post-MVP** per Jeff: they are job-time stopwatches with years of cycle data, but nobody ever built reporting on them. Ask Grok if you need export details for 1.9 escalation and calendars, or for 3.1 rules.
+
 - 2026-12-15 10:30 ET — [CLAUDE] — **MVP backend is in and runnable.** `go test -race ./...` clean. What exists:
   - `cmd/sfiq`: `sfiq` (serve, Mongo), `sfiq -mem -seed ../export` (in-memory, seeded from Jeff's export — fastest way to dev the web app), `sfiq import -dir ./export [-dry]` (writes to Mongo). Reads `server/.env`.
   - `internal/app` service layer, `internal/httpapi` Fiber v3 routes per §4, `internal/store` (Mongo + memory), `internal/escalation`, `internal/importer`, `internal/mail` (SMTP2GO), `internal/opsalert`, `internal/hub` (SSE). `internal/deps` removed (real imports now).
@@ -406,6 +408,7 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | `queue.notify` keys: "0" = new ticket, "1" = overdue warning, "2" = escalated | Claude |
 | 2026-12-15 | First admins come from `ADMIN_EMAILS`; other users must exist (imported or created in admin) unless `AUTO_CREATE_USERS=true` | Claude |
 | 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt groups (plain email distribution groups — no paging/SMS) configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
+| 2026-12-15 | Timers and timer job-time reporting are post-MVP | Jeff |
 | 2026-12-15 | IT/ops alerts (scheduler stalled, Govee errors/429s, budget near limit, SMTP failures) go to a webhook set by `OPS_WEBHOOK_URL`; Discord format by default (IT already uses it), Teams supported via `OPS_WEBHOOK_KIND=teams`. Separate from floor ticket notifications. Alerts are deduplicated (same alert at most once per 15 min). | Claude (Jeff delegated) |
 | 2026-12-15 | Fiber v3 (latest), not v2 | Jeff |
 | 2026-12-15 | Operators have mailboxes. Email-code login applies to them. Kiosk tokens stay for shared tablets | Jeff |
