@@ -21,6 +21,7 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/mail"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/notify"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
 )
@@ -379,20 +380,16 @@ func (a *App) event(ctx context.Context, t model.Ticket, action, actor, from, to
 	}
 }
 
-// notify emails the queue's recipients for a level ("0" = new ticket,
-// "1" = warning, "2" = escalated) and logs the attempt. Grok's internal/notify
-// (task 1.12) can replace this with richer templates.
+// notify emails the queue's hunt group for a level and logs the attempt.
+// "0" is a new ticket, "1" overdue, "2" escalated. internal/notify renders
+// the text and HTML and retries. No phone or web push.
 func (a *App) notify(ctx context.Context, t model.Ticket, q model.Queue, st model.Station, level int) {
-	to := q.Notify[fmt.Sprint(level)]
-	if len(to) == 0 {
+	msg, ok := notify.Render(notify.Notice{Ticket: t, Queue: q, Station: st, Level: level, PublicURL: a.Cfg.PublicURL})
+	if !ok {
 		return
 	}
-	what := map[int]string{0: "New request", 1: "OVERDUE", 2: "ESCALATED"}[level]
-	subj := fmt.Sprintf("[%s] %s — %s", what, q.Name, st.Name)
-	text := fmt.Sprintf("%s\n\nQueue:   %s\nStation: %s\nReason:  %s\nNote:    %s\nStatus:  %s\nOpened:  %s\n\n%s/board?queue=%s",
-		subj, q.Name, st.Name, t.Reason, t.Note, t.Status, t.CreatedAt.Local().Format("Jan 2 3:04 PM"), a.Cfg.PublicURL, q.ID)
-	err := a.Mail.Send(ctx, mail.Message{To: to, Subject: subj, Text: text})
-	logEntry := model.NotificationLog{ID: model.NewID(), TicketID: t.ID, Level: level, To: to, Subject: subj, At: a.now()}
+	err := notify.Deliver(ctx, a.Mail.Send, msg, notify.Attempts, nil)
+	logEntry := model.NotificationLog{ID: model.NewID(), TicketID: t.ID, Level: level, To: msg.To, Subject: msg.Subject, At: a.now()}
 	if err != nil {
 		logEntry.Error = err.Error()
 		if a.Ops != nil {
