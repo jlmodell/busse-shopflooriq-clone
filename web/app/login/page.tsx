@@ -1,28 +1,24 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { BusseLogo } from "@/components/busse-logo";
 import { LoginEmailForm } from "@/components/login-email-form";
+import { SiteChrome } from "@/components/site-chrome";
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-svh items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>
-            <h1>Sign in</h1>
-          </CardTitle>
-          <CardDescription>
-            Use your @busseinc.com email. We will send a 6-digit code.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <SiteChrome current="/login">
+      <div className="auth-wrap">
+        <BusseLogo className="busse-logo auth-logo" width={160} height={48} />
+        <p className="eyebrow" style={{ marginTop: 28 }}>
+          Shop floor
+        </p>
+        <h1>Sign in</h1>
+        <p className="lede">Hauppauge, New York · work email</p>
+        <div className="auth-card">
           <LoginEmailForm />
-        </CardContent>
-      </Card>
-    </main>
+          <p className="note" style={{ marginTop: 12 }}>
+            Only @busseinc.com addresses can sign in. The code expires in 10 minutes.
+          </p>
+        </div>
+      </div>
+    </SiteChrome>
   );
 }

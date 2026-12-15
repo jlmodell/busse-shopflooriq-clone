@@ -25,6 +25,8 @@ import {
   statusLabel,
   ticketAge,
 } from "@/lib/kiosk/board";
+import { BusseLogo } from "@/components/busse-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { RaiseTicket } from "./raise-ticket";
 
 const POLL_MS = 5000;
@@ -322,7 +324,7 @@ export function KioskScreen() {
       <Shell title="Not paired">
         <p className="text-2xl">Ask a supervisor to pair this tablet.</p>
         {pairError ? (
-          <p role="alert" className="mt-4 bg-red-600 px-4 py-3 text-2xl font-semibold">
+          <p role="alert" className="alert-bad mt-4 text-2xl font-semibold">
             {pairError}
           </p>
         ) : null}
@@ -337,7 +339,7 @@ export function KioskScreen() {
         <button
           type="button"
           onClick={() => void leave()}
-          className="mt-6 min-h-16 rounded-xl border-4 border-white px-6 text-2xl font-bold"
+          className="kiosk-secondary mt-6"
         >
           Sign out
         </button>
@@ -348,13 +350,13 @@ export function KioskScreen() {
   if (view.kind === "error") {
     return (
       <Shell title="Station">
-        <p role="alert" className="bg-red-600 px-4 py-3 text-2xl font-semibold">
+        <p role="alert" className="alert-bad text-2xl font-semibold">
           {view.message}
         </p>
         <button
           type="button"
           onClick={() => setReload((n) => n + 1)}
-          className="mt-6 min-h-16 rounded-xl bg-amber-400 px-6 text-2xl font-bold text-black"
+          className="kiosk-primary mt-6"
         >
           Try again
         </button>
@@ -366,28 +368,28 @@ export function KioskScreen() {
   const queueById = new Map(view.queues.map((queue) => [queue.id, queue]));
 
   return (
-    <div className="flex min-h-svh flex-col bg-black text-white">
-      <header className="flex items-end justify-between gap-4 border-b-4 border-white px-6 py-4">
-        <div>
-          <p className="text-lg font-semibold uppercase tracking-wide text-amber-300">Station</p>
-          <h1 className="text-5xl font-bold leading-none">{view.station.name}</h1>
+    <div className="kiosk-shell">
+      <header className="kiosk-header">
+        <div className="flex items-center gap-4">
+          <BusseLogo />
+          <div>
+            <p className="eyebrow">Station</p>
+            <h1 className="text-5xl">{view.station.name}</h1>
+          </div>
         </div>
         <div className="flex items-center gap-3">
-          <p className="text-xl font-semibold" aria-live="polite">
+          <p className="text-xl font-semibold text-teal-deep" aria-live="polite">
             {link === "live" ? "Live" : link === "polling" ? "Updating every 5s" : "Connecting…"}
           </p>
-          <button
-            type="button"
-            onClick={() => void leave()}
-            className="min-h-14 rounded-xl border-4 border-white px-4 text-xl font-bold"
-          >
+          <ThemeToggle />
+          <button type="button" onClick={() => void leave()} className="kiosk-secondary">
             Leave
           </button>
         </div>
       </header>
 
       {banner && !raising ? (
-        <p role="alert" className="bg-red-600 px-6 py-4 text-2xl font-semibold">
+        <p role="alert" className="alert-bad text-2xl font-semibold">
           {banner}
         </p>
       ) : null}
@@ -410,7 +412,7 @@ export function KioskScreen() {
                       setBanner(null);
                       setRaising(queue);
                     }}
-                    className="flex min-h-24 items-center justify-between rounded-2xl bg-amber-400 px-6 text-left text-4xl font-bold text-black disabled:bg-neutral-700 disabled:text-neutral-300"
+                    className="kiosk-call"
                   >
                     <span>{queue.name}</span>
                     {blocked ? <span className="text-2xl">Open</span> : null}
@@ -434,19 +436,24 @@ export function KioskScreen() {
                 return (
                   <li
                     key={ticket.id}
-                    className="rounded-2xl border-4 border-white p-4"
-                    style={{ borderLeftWidth: 12, borderLeftColor: statusColor(ticket.status) }}
+                    className="kiosk-ticket"
+                    data-status={ticket.status}
                   >
                     <div className="flex items-start justify-between gap-4">
                       <div>
-                        <p className="text-3xl font-bold">
-                          {statusLabel(ticket.status)} · {ticketAge(ticket.createdAt, now)}
+                        <p className="flex flex-wrap items-center gap-3 text-3xl font-bold text-navy">
+                          <span className="status-pill" data-status={ticket.status}>
+                            {statusLabel(ticket.status)}
+                          </span>
+                          <span className="tabular-nums">{ticketAge(ticket.createdAt, now)}</span>
                         </p>
                         <p className="text-2xl">{name}</p>
                         {ticket.reason ? <p className="text-2xl">{ticket.reason}</p> : null}
-                        {ticket.note ? <p className="text-2xl text-amber-200">{ticket.note}</p> : null}
+                        {ticket.note ? <p className="text-2xl text-teal-deep">{ticket.note}</p> : null}
                         {ticket.level > 0 ? (
-                          <p className="mt-1 text-xl font-bold text-red-400">Escalated</p>
+                          <p className="status-pill mt-2" data-status="escalated">
+                            Escalated
+                          </p>
                         ) : null}
                       </div>
                       {canCancel ? (
@@ -454,7 +461,7 @@ export function KioskScreen() {
                           type="button"
                           disabled={busyId === ticket.id}
                           onClick={() => void cancel(ticket)}
-                          className="min-h-16 shrink-0 rounded-xl border-4 border-white px-5 text-2xl font-bold disabled:opacity-50"
+                          className="kiosk-secondary shrink-0"
                         >
                           {busyId === ticket.id ? "Cancelling…" : "Cancel"}
                         </button>
@@ -487,23 +494,11 @@ export function KioskScreen() {
   );
 }
 
-function statusColor(status: Ticket["status"]): string {
-  switch (status) {
-    case "waiting":
-      return "#f5c400";
-    case "accepted":
-      return "#60a5fa";
-    case "started":
-      return "#4ade80";
-    default:
-      return "#ffffff";
-  }
-}
-
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-svh flex-col bg-black px-6 py-8 text-white">
-      <h1 className="text-5xl font-bold">{title}</h1>
+    <div className="kiosk-shell px-6 py-8">
+      <BusseLogo />
+      <h1 className="mt-6 text-5xl">{title}</h1>
       <div className="mt-6">{children}</div>
     </div>
   );

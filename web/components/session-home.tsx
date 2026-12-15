@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SiteHeader } from "@/components/site-header";
+import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { ApiError, errorMessage, logout, me } from "@/lib/api/client";
 import type { Me } from "@/lib/api/types";
@@ -57,17 +57,15 @@ export function SessionHome() {
   const signedOut = error instanceof ApiError && error.status === 401;
 
   return (
-    <div className="min-h-svh">
-      <SiteHeader current="/" />
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-medium">Shop Floor</h1>
-          <p className="text-muted-foreground">
-            Placeholder home. This is the signed-in session from GET /me.
-          </p>
+    <SiteChrome current="/">
+      <div className="page flex flex-col gap-6">
+        <div>
+          <p className="eyebrow">Session</p>
+          <h1>Shop floor</h1>
+          <p className="lede">This is the signed-in session from GET /me.</p>
         </div>
 
-        {loading ? <p className="text-sm text-muted-foreground">Loading session…</p> : null}
+        {loading ? <p className="note">Loading session…</p> : null}
 
         {signedOut ? (
           <div className="flex flex-col items-start gap-3">
@@ -79,13 +77,13 @@ export function SessionHome() {
         ) : null}
 
         {!loading && error && !signedOut ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="alert-bad font-semibold">
             {errorMessage(error, "Could not load the session.")}
           </p>
         ) : null}
 
         {session?.user ? (
-          <dl className="grid gap-3 text-sm">
+          <dl className="session-card grid gap-3">
             <Field label="Name" value={session.user.name || "—"} />
             <Field label="Email" value={session.user.email} />
             <Field label="Id" value={session.user.id} />
@@ -110,15 +108,15 @@ export function SessionHome() {
             {pending ? "Signing out…" : "Log out"}
           </Button>
         ) : null}
-      </main>
-    </div>
+      </div>
+    </SiteChrome>
   );
 }
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid grid-cols-[7rem_1fr] gap-2">
-      <dt className="text-muted-foreground">{label}</dt>
+      <dt className="text-ink-muted">{label}</dt>
       <dd>{value}</dd>
     </div>
   );

@@ -64,27 +64,23 @@ export function RaiseTicket({
   const shownError = error ?? localError;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col bg-black text-white">
-      <div className="flex items-center justify-between gap-4 border-b-4 border-white px-6 py-4">
-        <h2 className="text-4xl font-bold">{queue.name}</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-16 rounded-xl border-4 border-white px-6 text-2xl font-bold"
-        >
+    <div className="kiosk-sheet">
+      <div className="kiosk-header">
+        <h2 className="text-4xl">{queue.name}</h2>
+        <button type="button" onClick={onClose} className="kiosk-secondary">
           Close
         </button>
       </div>
 
       {shownError ? (
-        <p role="alert" className="bg-red-600 px-6 py-4 text-2xl font-semibold">
+        <p role="alert" className="alert-bad text-2xl font-semibold">
           {shownError}
         </p>
       ) : null}
 
       {step === "confirm" ? (
         <div className="flex flex-1 flex-col gap-6 p-6">
-          <p className="text-3xl font-bold">Call {queue.name}?</p>
+          <p className="text-3xl font-bold text-navy">Call {queue.name}?</p>
           <p className="text-2xl">
             Reason: {reason.trim() === "" ? "None" : reason.trim()}
           </p>
@@ -93,7 +89,7 @@ export function RaiseTicket({
             <button
               type="button"
               onClick={() => setStep("edit")}
-              className="min-h-20 rounded-xl border-4 border-white text-2xl font-bold"
+              className="kiosk-secondary text-2xl"
             >
               Back
             </button>
@@ -101,7 +97,7 @@ export function RaiseTicket({
               type="button"
               onClick={submit}
               disabled={pending}
-              className="min-h-20 rounded-xl bg-amber-400 text-3xl font-bold text-black disabled:opacity-50"
+              className="kiosk-primary text-3xl"
             >
               {pending ? "Calling…" : "Call now"}
             </button>
@@ -130,11 +126,7 @@ export function RaiseTicket({
                         setReason(item);
                         setLocalError(null);
                       }}
-                      className={
-                        selected
-                          ? "min-h-16 rounded-xl border-4 border-amber-400 bg-white px-4 text-2xl font-bold text-black"
-                          : "min-h-16 rounded-xl border-4 border-white px-4 text-2xl font-bold"
-                      }
+                      className="kiosk-chip text-2xl"
                     >
                       {item}
                     </button>
@@ -144,7 +136,7 @@ export function RaiseTicket({
             </div>
           ) : null}
 
-          <label className="flex flex-col gap-2 text-xl font-semibold">
+          <label className="flex flex-col gap-2 text-xl font-semibold text-navy">
             Reason{queue.reasonRequired ? "" : " (optional)"}
             <input
               value={reason}
@@ -152,25 +144,21 @@ export function RaiseTicket({
                 setReason(event.target.value);
                 setLocalError(null);
               }}
-              className="min-h-16 rounded-xl border-4 border-white bg-black px-4 text-2xl text-white"
+              className="kiosk-field"
             />
           </label>
 
-          <label className="flex flex-col gap-2 text-xl font-semibold">
+          <label className="flex flex-col gap-2 text-xl font-semibold text-navy">
             Note (optional)
             <textarea
               value={note}
               onChange={(event) => setNote(event.target.value)}
               rows={3}
-              className="rounded-xl border-4 border-white bg-black px-4 py-3 text-2xl text-white"
+              className="kiosk-field"
             />
           </label>
 
-          <button
-            type="submit"
-            disabled={pending}
-            className="mt-auto min-h-20 rounded-xl bg-amber-400 text-3xl font-bold text-black disabled:opacity-50"
-          >
+          <button type="submit" disabled={pending} className="kiosk-primary mt-auto text-3xl">
             {pending ? "Calling…" : requireConfirm ? "Review call" : `Call ${queue.name}`}
           </button>
         </form>

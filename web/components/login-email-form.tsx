@@ -55,7 +55,7 @@ export function LoginEmailForm() {
         />
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="alert-bad text-base font-semibold">
           {error}
         </p>
       ) : null}

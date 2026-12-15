@@ -1,29 +1,21 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { BusseLogo } from "@/components/busse-logo";
 import { LoginCodeForm } from "@/components/login-code-form";
+import { SiteChrome } from "@/components/site-chrome";
 
 export default function LoginCodePage() {
   return (
-    <main className="flex min-h-svh items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>
-            <h1>Enter code</h1>
-          </CardTitle>
-          <CardDescription>
-            If that address can sign in, a 6-digit code is on its way. It expires
-            in 10 minutes.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <SiteChrome current="/login">
+      <div className="auth-wrap">
+        <BusseLogo className="busse-logo auth-logo" width={160} height={48} />
+        <p className="eyebrow" style={{ marginTop: 28 }}>
+          Shop floor
+        </p>
+        <h1>Enter the code</h1>
+        <p className="lede">Six digits. It expires in 10 minutes.</p>
+        <div className="auth-card">
           <LoginCodeForm />
-        </CardContent>
-      </Card>
-    </main>
+        </div>
+      </div>
+    </SiteChrome>
   );
 }

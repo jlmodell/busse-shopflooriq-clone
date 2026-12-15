@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open `/login`, enter an `@busseinc.com` email, then the 6-digit code. The home page shows `GET /me`. `/kiosk` is the station tablet: it redeems `?pair=`, lists that station's queues, and follows open tickets on `GET /stream`. That stream is proxied by `app/api/v1/stream` so events are not buffered. `/board`, `/tv`, and `/admin` are placeholders.
+Visual rules are in [`docs/STYLE.md`](../docs/STYLE.md) (Outfit, Fraunces, navy and teal). Open `/login`, enter an `@busseinc.com` email, then the 6-digit code. The home page shows `GET /me`. `/kiosk` is the station tablet: it redeems `?pair=`, lists that station's queues, and follows open tickets on `GET /stream`. That stream is proxied by `app/api/v1/stream` so events are not buffered. `/board`, `/tv`, and `/admin` are placeholders.
 
 ## Checks
 

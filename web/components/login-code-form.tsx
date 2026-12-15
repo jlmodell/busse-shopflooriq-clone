@@ -9,7 +9,8 @@ import { errorMessage, requestCode, verifyCode } from "@/lib/api/client";
 import { isSixDigitCode } from "@/lib/auth/email";
 import { clearLoginEmail, readLoginEmail } from "@/lib/login-email";
 
-const fieldClass = "h-12 px-3 text-base tracking-[0.3em] md:text-base";
+const fieldClass =
+  "h-12 px-3 text-center text-2xl tracking-[0.4em] tabular-nums md:text-2xl";
 
 export function LoginCodeForm() {
   const router = useRouter();
@@ -99,7 +100,7 @@ export function LoginCodeForm() {
         />
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="alert-bad text-base font-semibold">
           {error}
         </p>
       ) : null}
