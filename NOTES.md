@@ -137,6 +137,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | TODO |
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
+| 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | DOING |
 
 ### Phase 2
 
