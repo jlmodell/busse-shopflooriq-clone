@@ -4,3 +4,6 @@ export/
 node_modules/
 .next/
 *.log
+web/playwright-report/
+web/test-results/
+web/blob-report/

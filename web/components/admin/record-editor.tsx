@@ -455,10 +455,10 @@ function AndonFields({
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <Label>{label}</Label>
+    <Label className="flex-col items-stretch gap-1">
+      {label}
       {children}
-    </div>
+    </Label>
   );
 }
 

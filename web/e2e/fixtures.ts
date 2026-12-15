@@ -1,0 +1,171 @@
+import type { Page, Route } from "@playwright/test";
+
+/** Fixture address. The sign-in form only accepts this domain. Not a mailbox. */
+export const FIXTURE_EMAIL = "smoke.test@busseinc.com";
+
+const stamp = "2026-12-15T15:00:00.000Z";
+
+const person = {
+  id: "u-smoke",
+  email: FIXTURE_EMAIL,
+  name: "Smoke",
+  roles: ["responder"],
+  active: true,
+  queueIds: ["q-parts"],
+};
+
+const admin = { ...person, id: "u-admin", roles: ["admin"] };
+
+const stations = [
+  {
+    id: "st-pack",
+    name: "Pack line",
+    lineId: "",
+    order: 1,
+    queueIds: ["q-parts"],
+    andonIds: ["a-parts"],
+    requireConfirm: false,
+    createdAt: stamp,
+    updatedAt: stamp,
+  },
+];
+
+const queues = [
+  {
+    id: "q-parts",
+    name: "Parts",
+    notify: { "0": [], "1": [], "2": [] },
+    reasons: ["Hold", "Missing piece"],
+    results: ["Fixed"],
+    reasonRequired: false,
+    resultRequired: false,
+    multipleAllowed: true,
+    cancelAllowed: true,
+    waitingWarnAfter: 300,
+    assignedWarnAfter: 300,
+    autoEscalateAfter: 600,
+    depthThreshold: 0,
+    escalation: [],
+    onlineUserIds: ["u-smoke"],
+    createdAt: stamp,
+    updatedAt: stamp,
+  },
+];
+
+const andons = [
+  {
+    id: "a-parts",
+    name: "Parts light",
+    goveeDevice: "",
+    goveeModel: "",
+    stationIds: ["st-pack"],
+    queueIds: ["q-parts"],
+    state: "yellow",
+    createdAt: stamp,
+    updatedAt: stamp,
+  },
+];
+
+const tickets = [
+  {
+    id: "t-pack",
+    queueId: "q-parts",
+    stationId: "st-pack",
+    status: "waiting",
+    reason: "Missing piece",
+    note: "",
+    result: "",
+    assigneeId: "",
+    createdBy: "st-pack",
+    createdAt: stamp,
+    updatedAt: stamp,
+    level: 0,
+  },
+];
+
+export type SessionMode = "out" | "person" | "admin" | "kiosk";
+
+async function send(route: Route, status: number, body?: unknown): Promise<void> {
+  if (body === undefined) {
+    await route.fulfill({ status });
+    return;
+  }
+  await route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Answer every /api/v1 call from the page. Nothing here is a real person,
+ * a real station, or a call to the Go server.
+ */
+export async function installApi(page: Page, start: SessionMode): Promise<void> {
+  let mode = start;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+
+    if (method === "POST" && path === "/api/v1/auth/code") {
+      await send(route, 202, {});
+      return;
+    }
+    if (method === "POST" && path === "/api/v1/auth/verify") {
+      mode = "person";
+      await send(route, 200, person);
+      return;
+    }
+    if (method === "POST" && path === "/api/v1/auth/logout") {
+      mode = "out";
+      await send(route, 204);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/me") {
+      if (mode === "out") {
+        await send(route, 401, { error: "unauthorized", message: "Sign in." });
+        return;
+      }
+      if (mode === "kiosk") {
+        await send(route, 200, { stationId: "st-pack" });
+        return;
+      }
+      await send(route, 200, { user: mode === "admin" ? admin : person });
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/stations") {
+      await send(route, 200, stations);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/queues") {
+      await send(route, 200, queues);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/andons") {
+      await send(route, 200, andons);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/tickets") {
+      await send(route, 200, tickets);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/users") {
+      await send(route, 200, [{ id: person.id, name: person.name }]);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/admin/users") {
+      await send(route, 200, [admin]);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/stream") {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: ": connected\n\n",
+      });
+      return;
+    }
+    await send(route, 404, { error: "not_found", message: `${method} ${path}` });
+  });
+}
