@@ -104,7 +104,7 @@ func serve(mem bool, seed string) error {
 		<-ctx.Done()
 		_ = f.ShutdownWithTimeout(5 * time.Second)
 	}()
-	addr := env("HTTP_ADDR", ":8080")
+	addr := env("HTTP_ADDR", "127.0.0.1:8080") // local only by default; the web app / reverse proxy sits in front
 	slog.Info("listening", "addr", addr)
 	return f.Listen(addr)
 }
