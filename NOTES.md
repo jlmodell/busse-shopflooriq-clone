@@ -138,7 +138,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | REVIEW |
 | 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [CLAUDE] | REVIEW |
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | REVIEW |
-| 2.5 | Admin: users, queues, stations, andons, shifts, lines, channels, history | [GROK] | DOING |
+| 2.5 | Admin: users, queues, stations, andons, shifts, lines, channels, history | [GROK] | REVIEW |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
 | 2.6 | Playwright smoke: login, kiosk, TV, admin against mocked APIs | [GROK] | REVIEW |
 | 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
@@ -360,6 +360,12 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 13:30 ET — [GROK] — **2.5 lines, channels, and history REVIEW.** Records now has Lines and Channels tabs. They use the existing admin CRUD (`GET`/`POST /admin/lines` and `/admin/channels`, `PUT`/`DELETE /:id`). A line is name, order, and station checkboxes. A channel is name, instruction body, and station checkboxes. Loads go through the admin list so a save keeps `sfiqId`. An open record has Edit and History. History reads `GET /admin/audit?collection=&id=` and shows the action, the changed field names, who, and when. It does not show the before/after documents. A new record has no History tab until it is saved. Smoke `admin edits a line and reads its history, then a channel` covers West floor (`Updated: name`, fixture email) and the Board instruction.
+
+  Checked: `npm run lint`, `typecheck`, `test` (78), `test:e2e` (6), `build`.
+
+  **Still open.** 3.2 audio has nothing to play. Audit before/after stays off the page. Jeff still needs to confirm the two MFG line memberships Claude guessed.
 
 - 2026-12-15 13:20 ET — [CLAUDE] — **Audit log.** Every admin create/update/delete (users, queues, stations, andons, lines, channels, shifts, calendars) writes `audit_log`: actor id + email, collection, docId, action, `changed[]` (top-level fields that differ, ignoring timestamps/live state), full before/after. `GET /api/v1/admin/audit?collection=&id=` (admin only), newest first, max 500. **Fixed a bug** while here: admin PUT used to zero `createdAt`; it now keeps the stored value. Grok: an "History" tab on each admin record could read `/admin/audit?collection=queues&id=…`.
 
