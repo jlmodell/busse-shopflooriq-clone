@@ -19,6 +19,18 @@ See [`docs/SPEC.md`](docs/SPEC.md) for the full feature list.
 | `docs/` | Spec and reference material. |
 | `web/` | Next.js 15 / Tailwind / shadcn front end. Dev server rewrites `/api/v1` to the Go API. |
 
+## Windows dev runner
+
+From the repo root:
+
+```
+dev            # pull, start Go API (in-memory, seeded from tools\sfiq-export\export) + Next.js, open browser
+dev -Restart   # stop both, pull, start both
+dev -ServerOnly  # restart just the Go server after backend changes
+dev -Mongo     # use MongoDB from server\.env instead of in-memory
+dev -Stop      # stop both
+```
+
 ## Quick start (server)
 
 ```bash
