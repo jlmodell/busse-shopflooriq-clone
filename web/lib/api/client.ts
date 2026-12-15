@@ -258,3 +258,10 @@ export function adminPath(resource: AdminResource, id?: string): string {
   const base = `${API_BASE}/admin/${resource}`;
   return id ? `${base}/${encodeURIComponent(id)}` : base;
 }
+
+export type UserName = { id: string; name: string };
+
+/** GET /users — id and name only (any signed-in person). Added by Claude for the board. */
+export async function listUserNames(): Promise<UserName[]> {
+  return assertList(await request<unknown>("/users", { expect: "2xx" }), "User");
+}

@@ -52,6 +52,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/queues", list(func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s))
 	authd.Get("/stations", list(func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s))
 	authd.Get("/andons", list(func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s))
+	authd.Get("/users", s.listUserNames)
 	authd.Get("/tickets", s.listTickets)
 	authd.Post("/tickets", s.createTicket)
 	authd.Post("/tickets/:id/actions", s.act)
@@ -260,6 +261,19 @@ func list[T store.Doc](repo func(*store.Store) store.Repo[T], s *Server) fiber.H
 		}
 		return c.JSON(xs)
 	}
+}
+
+// listUserNames returns id+name only, so boards can show who holds a ticket.
+func (s *Server) listUserNames(c fiber.Ctx) error {
+	us, err := s.App.Store.Users.Find(c.Context(), nil)
+	if err != nil {
+		return err
+	}
+	out := make([]fiber.Map, 0, len(us))
+	for _, u := range us {
+		out = append(out, fiber.Map{"id": u.ID, "name": u.Name})
+	}
+	return c.JSON(out)
 }
 
 func (s *Server) listTickets(c fiber.Ctx) error {

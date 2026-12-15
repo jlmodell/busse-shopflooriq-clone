@@ -249,6 +249,18 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 	}
 }
 
+func TestUserNamesHidesEmails(t *testing.T) {
+	e := setup(t)
+	ck := e.login("resp@busseinc.com")
+	req := httptest.NewRequest("GET", "/api/v1/users", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: ck})
+	resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || strings.Contains(string(b), "@") || !strings.Contains(string(b), `"name":"Resp"`) {
+		t.Fatalf("users %d %s", resp.StatusCode, b)
+	}
+}
+
 func TestAdminOnly(t *testing.T) {
 	e := setup(t)
 	ck := e.login("resp@busseinc.com")

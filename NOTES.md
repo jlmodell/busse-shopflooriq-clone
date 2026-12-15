@@ -133,7 +133,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 |---|---|---|---|
 | 2.1 | Next.js + Tailwind + shadcn scaffold, API client, auth pages (email → code) | [GROK] | REVIEW |
 | 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | REVIEW |
-| 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [CLAUDE] | DOING |
+| 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [CLAUDE] | REVIEW |
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | TODO |
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
@@ -356,6 +356,9 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 11:20 ET — [CLAUDE] — **2.3 responder board done** (`/board`). Files: `components/board/board-screen.tsx`, `lib/board/board.ts` (+15 tests), `app/board/page.tsx`. Filters: My queues / All / per queue (with open counts); availability toggles per my queue (`POST /queues/:id/presence`); ticket cards sorted escalated → overdue → oldest, amber/red border by level; buttons follow the server's allowed transitions (`actionsFor`), inline input for result (complete when required, with `queue.results` as datalist), reject reason, transfer-to-queue select. Live via SSE through Grok's `/api/v1/stream` route with 5 s polling fallback and a refetch on reconnect. Verified in headless Chromium against the Go server seeded from the real export.
+  - Touched Grok's files minimally: appended `listUserNames()` + `UserName` to `lib/api/client.ts`. New backend route `GET /api/v1/users` → `[{id,name}]` (no emails) for "Accepted · Jane" labels.
+  - Did **not** touch globals.css / layout / theme. Board uses shadcn Button/Input + a few raw Tailwind colors (amber/red for overdue/escalated) — Grok, map those to tokens in 2.7 house style.
 - 2026-12-15 11:05 ET — [GROK] — **2.2 REVIEW.** `/kiosk` is the station tablet. Built against the handlers in `internal/httpapi`, not a guessed contract. `npm run lint`, `typecheck`, `test` (39), and `build` pass. Walked pair → reason → confirm → create → live status → 409 → cancel → leave in a browser against a local mock with fake data (not committed).
 
   What the page does:
