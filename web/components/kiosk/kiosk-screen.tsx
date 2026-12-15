@@ -6,21 +6,29 @@ import {
   actOnTicket,
   createTicket,
   errorMessage,
+  listAndons,
   listQueues,
   listStations,
   listTickets,
+  listUserNames,
   logout,
   me,
   redeemKiosk,
   streamUrl,
+  type UserName,
 } from "@/lib/api/client";
-import { ApiError, type Queue, type Station, type Ticket } from "@/lib/api/types";
+import { ApiError, type Andon, type Queue, type Station, type Ticket } from "@/lib/api/types";
 import {
+  andonWord,
+  andonsForStation,
+  applyAndonEvent,
   applyTicketEvent,
   cancelShown,
   floorError,
+  openTicketsForQueue,
   queueBlocked,
   queuesForStation,
+  respondersOnline,
   sortOpen,
   statusLabel,
   ticketAge,
@@ -37,7 +45,14 @@ type View =
   | { kind: "unpaired" }
   | { kind: "person" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; station: Station; queues: Queue[]; tickets: Ticket[] };
+  | {
+      kind: "ready";
+      station: Station;
+      queues: Queue[];
+      tickets: Ticket[];
+      andons: Andon[];
+      names: UserName[];
+    };
 
 type Link = "connecting" | "live" | "polling";
 
@@ -55,6 +70,31 @@ function isTicket(value: unknown): value is Ticket {
   );
 }
 
+function isAndon(value: unknown): value is Andon {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const andon = value as Record<string, unknown>;
+  return (
+    typeof andon.id === "string" &&
+    typeof andon.name === "string" &&
+    typeof andon.state === "string" &&
+    Array.isArray(andon.stationIds) &&
+    Array.isArray(andon.queueIds)
+  );
+}
+
+function clockFace(now: Date): { time: string; date: string } {
+  return {
+    time: new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now),
+    date: new Intl.DateTimeFormat(undefined, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    }).format(now),
+  };
+}
+
 export function KioskScreen() {
   const router = useRouter();
   const params = useSearchParams();
@@ -70,7 +110,7 @@ export function KioskScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 15_000);
+    const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -122,10 +162,12 @@ export function KioskScreen() {
           return;
         }
         const stationId = session.stationId;
-        const [stations, queues, tickets] = await Promise.all([
+        const [stations, queues, tickets, andons, names] = await Promise.all([
           listStations(),
           listQueues(),
           listTickets({ station: stationId, status: "open" }),
+          listAndons(),
+          listUserNames().catch(() => [] as UserName[]),
         ]);
         if (cancelled) {
           return;
@@ -138,7 +180,14 @@ export function KioskScreen() {
           });
           return;
         }
-        setView({ kind: "ready", station, queues, tickets: sortOpen(tickets) });
+        setView({
+          kind: "ready",
+          station,
+          queues,
+          tickets: sortOpen(tickets),
+          andons,
+          names,
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) {
@@ -160,6 +209,23 @@ export function KioskScreen() {
 
   const stationId = view.kind === "ready" ? view.station.id : null;
 
+  // Presence is not on the stream. Refresh who is on duty while the page is open.
+  useEffect(() => {
+    if (!stationId) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      listQueues()
+        .then((queues) => {
+          setView((current) => (current.kind === "ready" ? { ...current, queues } : current));
+        })
+        .catch(() => {
+          // Keep the last list.
+        });
+    }, 15000);
+    return () => window.clearInterval(id);
+  }, [stationId]);
+
   useEffect(() => {
     if (!stationId) {
       return;
@@ -170,13 +236,19 @@ export function KioskScreen() {
     setLink("connecting");
 
     const refresh = () => {
-      listTickets({ station: stationId, status: "open" })
-        .then((tickets) => {
+      Promise.all([
+        listTickets({ station: stationId, status: "open" }),
+        listAndons(),
+        listQueues(),
+      ])
+        .then(([tickets, andons, queues]) => {
           if (closed) {
             return;
           }
           setView((current) =>
-            current.kind === "ready" ? { ...current, tickets: sortOpen(tickets) } : current,
+            current.kind === "ready"
+              ? { ...current, tickets: sortOpen(tickets), andons, queues }
+              : current,
           );
         })
         .catch(() => {
@@ -230,6 +302,25 @@ export function KioskScreen() {
 
     source.addEventListener("ticket.created", onTicket("ticket.created"));
     source.addEventListener("ticket.updated", onTicket("ticket.updated"));
+    source.addEventListener("andon.changed", (ev) => {
+      opened = true;
+      setLink("live");
+      stopPoll();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String((ev as MessageEvent).data));
+      } catch {
+        return;
+      }
+      if (!isAndon(parsed)) {
+        return;
+      }
+      setView((current) =>
+        current.kind === "ready"
+          ? { ...current, andons: applyAndonEvent(current.andons, parsed) }
+          : current,
+      );
+    });
     source.onopen = () => {
       opened = true;
       setLink("live");
@@ -365,7 +456,10 @@ export function KioskScreen() {
   }
 
   const callable = queuesForStation(view.station, view.queues);
-  const queueById = new Map(view.queues.map((queue) => [queue.id, queue]));
+  const linked = andonsForStation(view.station, view.andons);
+  const onDuty = respondersOnline(callable, view.names);
+  const face = clockFace(now);
+  const nameById = new Map(view.names.map((person) => [person.id, person.name.trim()]));
 
   return (
     <div className="kiosk-shell">
@@ -389,23 +483,107 @@ export function KioskScreen() {
       </header>
 
       {banner && !raising ? (
-        <p role="alert" className="alert-bad text-2xl font-semibold">
+        <p role="alert" className="alert-bad mx-6 mt-4 text-2xl font-semibold">
           {banner}
         </p>
       ) : null}
 
-      <div className="grid flex-1 grid-cols-1 gap-6 p-6 lg:grid-cols-2">
-        <section className="flex flex-col gap-4">
-          <h2 className="text-2xl font-bold">Call a queue</h2>
+      <div className="kiosk-board">
+        <section className="kiosk-stack" aria-label="Clock and andons">
+          <div>
+            <p className="kiosk-clock" aria-label="Clock">
+              {face.time}
+            </p>
+            <p className="kiosk-date">{face.date}</p>
+          </div>
+          <h2 className="text-3xl">Andons</h2>
+          {linked.length === 0 ? (
+            <p className="kiosk-quiet">No andon is linked to this station.</p>
+          ) : (
+            <ul className="kiosk-stack">
+              {linked.map((andon) => (
+                <li key={andon.id} className="kiosk-andon">
+                  <span className="kiosk-lamp" data-state={andon.state} aria-hidden="true" />
+                  <span>
+                    {andon.name}
+                    <span className="mt-1 block text-xl font-semibold text-teal-deep">
+                      {andonWord(andon.state)}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <h2 className="text-3xl">On duty</h2>
+          {onDuty.length === 0 ? (
+            <p className="kiosk-quiet">Nobody is on duty.</p>
+          ) : (
+            <ul className="kiosk-stack">
+              {onDuty.map((person) => (
+                <li key={person.id} className="text-2xl font-semibold">
+                  {person.name}
+                  <span className="mt-1 block text-xl font-medium text-ink-muted">
+                    {person.queueNames.join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="kiosk-stack" aria-label="Queues">
+          <h2 className="text-3xl">Queues</h2>
           {callable.length === 0 ? (
             <p className="text-2xl">This station has no queues.</p>
           ) : (
-            <div className="grid grid-cols-1 gap-4">
-              {callable.map((queue) => {
-                const blocked = queueBlocked(queue, view.tickets);
-                return (
+            callable.map((queue) => {
+              const open = openTicketsForQueue(view.tickets, queue.id);
+              const blocked = queueBlocked(queue, view.tickets);
+              return (
+                <article key={queue.id} className="kiosk-queue-card">
+                  <h3>{queue.name}</h3>
+                  {open.length === 0 ? (
+                    <p className="kiosk-quiet">No open request</p>
+                  ) : (
+                    <ul className="kiosk-stack">
+                      {open.map((ticket) => {
+                        const holder = ticket.assigneeId ? nameById.get(ticket.assigneeId) : "";
+                        return (
+                          <li key={ticket.id} className="kiosk-ticket" data-status={ticket.status}>
+                            <div className="flex items-start justify-between gap-4">
+                              <div>
+                                <p className="flex flex-wrap items-center gap-3 text-3xl font-bold text-navy">
+                                  <span className="status-pill" data-status={ticket.status}>
+                                    {statusLabel(ticket.status)}
+                                  </span>
+                                  <span className="tabular-nums">{ticketAge(ticket.createdAt, now)}</span>
+                                </p>
+                                {ticket.reason ? <p className="text-2xl">{ticket.reason}</p> : null}
+                                {ticket.note ? <p className="text-2xl text-teal-deep">{ticket.note}</p> : null}
+                                {holder ? <p className="text-2xl">With {holder}</p> : null}
+                                {ticket.level > 0 ? (
+                                  <p className="status-pill mt-2" data-status="escalated">
+                                    Escalated
+                                  </p>
+                                ) : null}
+                              </div>
+                              {cancelShown(queue) ? (
+                                <button
+                                  type="button"
+                                  disabled={busyId === ticket.id}
+                                  onClick={() => void cancel(ticket)}
+                                  className="kiosk-secondary shrink-0"
+                                >
+                                  {busyId === ticket.id ? "Cancelling…" : "Cancel"}
+                                </button>
+                              ) : null}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                   <button
-                    key={queue.id}
                     type="button"
                     disabled={blocked}
                     onClick={() => {
@@ -414,63 +592,12 @@ export function KioskScreen() {
                     }}
                     className="kiosk-call"
                   >
-                    <span>{queue.name}</span>
+                    <span>Request</span>
                     {blocked ? <span className="text-2xl">Open</span> : null}
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="flex flex-col gap-4">
-          <h2 className="text-2xl font-bold">Open calls</h2>
-          {view.tickets.length === 0 ? (
-            <p className="text-2xl">No open calls.</p>
-          ) : (
-            <ul className="flex flex-col gap-4">
-              {view.tickets.map((ticket) => {
-                const queue = queueById.get(ticket.queueId);
-                const name = queue?.name ?? ticket.queueId;
-                const canCancel = cancelShown(queue);
-                return (
-                  <li
-                    key={ticket.id}
-                    className="kiosk-ticket"
-                    data-status={ticket.status}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="flex flex-wrap items-center gap-3 text-3xl font-bold text-navy">
-                          <span className="status-pill" data-status={ticket.status}>
-                            {statusLabel(ticket.status)}
-                          </span>
-                          <span className="tabular-nums">{ticketAge(ticket.createdAt, now)}</span>
-                        </p>
-                        <p className="text-2xl">{name}</p>
-                        {ticket.reason ? <p className="text-2xl">{ticket.reason}</p> : null}
-                        {ticket.note ? <p className="text-2xl text-teal-deep">{ticket.note}</p> : null}
-                        {ticket.level > 0 ? (
-                          <p className="status-pill mt-2" data-status="escalated">
-                            Escalated
-                          </p>
-                        ) : null}
-                      </div>
-                      {canCancel ? (
-                        <button
-                          type="button"
-                          disabled={busyId === ticket.id}
-                          onClick={() => void cancel(ticket)}
-                          className="kiosk-secondary shrink-0"
-                        >
-                          {busyId === ticket.id ? "Cancelling…" : "Cancel"}
-                        </button>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                </article>
+              );
+            })
           )}
         </section>
       </div>

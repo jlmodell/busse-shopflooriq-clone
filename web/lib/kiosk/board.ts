@@ -1,4 +1,4 @@
-import type { Queue, Station, Ticket, TicketStatus } from "@/lib/api/types";
+import type { Andon, Queue, Station, Ticket, TicketStatus } from "@/lib/api/types";
 
 /** Statuses the kiosk list shows. Matches `status=open` on GET /tickets. */
 export const OPEN_STATUSES: ReadonlySet<TicketStatus> = new Set([
@@ -103,6 +103,13 @@ export function sortOpen(tickets: Ticket[]): Ticket[] {
   return [...tickets].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/** This station's open tickets for one queue, oldest first. */
+export function openTicketsForQueue(tickets: Ticket[], queueId: string): Ticket[] {
+  return sortOpen(
+    tickets.filter((ticket) => ticket.queueId === queueId && OPEN_STATUSES.has(ticket.status)),
+  );
+}
+
 /**
  * Fold one SSE ticket event into the open list.
  * Other stations are ignored. A terminal status drops the row.
@@ -144,6 +151,82 @@ export function parseSseFrame(frame: string): { event: string; data: string } | 
     return null;
   }
   return { event: event === "" ? "message" : event, data: data.join("\n") };
+}
+
+/**
+ * Andons tied to this station.
+ * A link is `station.andonIds`, `andon.stationIds`, or an andon whose queues
+ * overlap the station's own `queueIds`. An empty `queueIds` means the station
+ * may call any queue; it does not pull in every queue's andon.
+ */
+export function andonsForStation(
+  station: Pick<Station, "id" | "andonIds" | "queueIds">,
+  andons: Andon[],
+): Andon[] {
+  const queues = new Set(station.queueIds);
+  return andons
+    .filter(
+      (andon) =>
+        station.andonIds.includes(andon.id) ||
+        andon.stationIds.includes(station.id) ||
+        andon.queueIds.some((id) => queues.has(id)),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+export function andonWord(state: string): string {
+  switch (state) {
+    case "green":
+      return "Green";
+    case "yellow":
+      return "Yellow";
+    case "red":
+      return "Red";
+    case "off":
+      return "Off";
+    default:
+      return "Unknown";
+  }
+}
+
+export type OnDuty = { id: string; name: string; queueNames: string[] };
+
+/**
+ * People currently online on these queues.
+ * Names come from GET /users. An id with no name stays "On duty" — the names
+ * route does not include emails.
+ */
+export function respondersOnline(
+  queues: Pick<Queue, "name" | "onlineUserIds">[],
+  names: { id: string; name: string }[],
+): OnDuty[] {
+  const byId = new Map(names.map((person) => [person.id, person.name.trim()]));
+  const acc = new Map<string, OnDuty>();
+  for (const queue of queues) {
+    for (const id of queue.onlineUserIds) {
+      if (id === "") {
+        continue;
+      }
+      const row = acc.get(id) ?? {
+        id,
+        name: byId.get(id) || "On duty",
+        queueNames: [],
+      };
+      if (!row.queueNames.includes(queue.name)) {
+        row.queueNames.push(queue.name);
+      }
+      acc.set(id, row);
+    }
+  }
+  return [...acc.values()].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
+}
+
+/** Replace one andon from an `andon.changed` frame. Unknown ids are added. */
+export function applyAndonEvent(andons: Andon[], next: Andon): Andon[] {
+  const rest = andons.filter((andon) => andon.id !== next.id);
+  return [...rest, next].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 /** Prefix 409 and 422 so a floor tablet shows the status, not only the sentence. */

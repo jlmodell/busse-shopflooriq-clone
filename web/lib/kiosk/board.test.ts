@@ -1,13 +1,18 @@
 import { describe, expect, test } from "vitest";
-import type { Queue, Ticket } from "@/lib/api/types";
+import type { Andon, Queue, Station, Ticket } from "@/lib/api/types";
 import {
+  andonWord,
+  andonsForStation,
+  applyAndonEvent,
   applyTicketEvent,
   cancelShown,
   floorError,
+  openTicketsForQueue,
   parseSseFrame,
   queueBlocked,
   queuesForStation,
   reasonReady,
+  respondersOnline,
   sortOpen,
   statusLabel,
   ticketAge,
@@ -139,12 +144,115 @@ describe("applyTicketEvent", () => {
     expect(applyTicketEvent(open, "andon.changed", ticket({ id: "x" }), "st1")).toBe(open);
   });
 
+  test("open tickets for a queue stay on that card", () => {
+    const rows = openTicketsForQueue(
+      [
+        ticket({ id: "other", queueId: "tooling" }),
+        ticket({ id: "new", queueId: "parts", createdAt: "2026-12-15T15:10:00Z" }),
+        ticket({ id: "done", queueId: "parts", status: "completed" }),
+        ticket({ id: "old", queueId: "parts", createdAt: "2026-12-15T15:00:00Z" }),
+      ],
+      "parts",
+    );
+    expect(rows.map((item) => item.id)).toEqual(["old", "new"]);
+  });
+
   test("sorts oldest first", () => {
     const sorted = sortOpen([
       ticket({ id: "new", createdAt: "2026-12-15T15:10:00Z" }),
       ticket({ id: "old", createdAt: "2026-12-15T15:00:00Z" }),
     ]);
     expect(sorted.map((item) => item.id)).toEqual(["old", "new"]);
+  });
+});
+
+function station(over: Partial<Station> = {}): Station {
+  return {
+    id: "st1",
+    name: "Pack",
+    lineId: "",
+    order: 1,
+    queueIds: ["parts"],
+    andonIds: [],
+    requireConfirm: false,
+    createdAt: "2026-12-15T15:00:00Z",
+    updatedAt: "2026-12-15T15:00:00Z",
+    ...over,
+  };
+}
+
+function andon(over: Partial<Andon> = {}): Andon {
+  return {
+    id: "a1",
+    name: "Parts light",
+    goveeDevice: "",
+    goveeModel: "",
+    stationIds: [],
+    queueIds: ["parts"],
+    state: "yellow",
+    createdAt: "2026-12-15T15:00:00Z",
+    updatedAt: "2026-12-15T15:00:00Z",
+    ...over,
+  };
+}
+
+describe("station connections", () => {
+  test("links andons by station id, andon id, or the station's queues", () => {
+    const linked = andonsForStation(station({ andonIds: ["direct"] }), [
+      andon({ id: "by-queue", name: "Queue light" }),
+      andon({ id: "by-station", name: "Station light", queueIds: [], stationIds: ["st1"] }),
+      andon({ id: "direct", name: "Direct", queueIds: [], stationIds: [] }),
+      andon({ id: "other", name: "Other line", queueIds: ["tooling"], stationIds: ["st9"] }),
+    ]);
+    expect(linked.map((item) => item.id)).toEqual(["direct", "by-queue", "by-station"]);
+  });
+
+  test("an empty queue list does not attach every queue andon", () => {
+    const linked = andonsForStation(station({ queueIds: [] }), [
+      andon({ id: "parts-light", queueIds: ["parts"] }),
+    ]);
+    expect(linked).toEqual([]);
+  });
+
+  test("names the andon color", () => {
+    expect(andonWord("green")).toBe("Green");
+    expect(andonWord("yellow")).toBe("Yellow");
+    expect(andonWord("red")).toBe("Red");
+    expect(andonWord("off")).toBe("Off");
+    expect(andonWord("blue")).toBe("Unknown");
+  });
+
+  test("lists who is online on the station queues, without emails", () => {
+    const people = respondersOnline(
+      [
+        queue({ name: "Parts", onlineUserIds: ["u1", "u2", ""] }),
+        queue({ id: "quality", name: "Quality", onlineUserIds: ["u1"] }),
+      ],
+      [
+        { id: "u2", name: "Bo" },
+        { id: "u1", name: "Ada" },
+      ],
+    );
+    expect(people).toEqual([
+      { id: "u1", name: "Ada", queueNames: ["Parts", "Quality"] },
+      { id: "u2", name: "Bo", queueNames: ["Parts"] },
+    ]);
+    expect(JSON.stringify(people)).not.toContain("@");
+  });
+
+  test("an online id with no name stays On duty", () => {
+    expect(respondersOnline([queue({ onlineUserIds: ["u9"] })], [])).toEqual([
+      { id: "u9", name: "On duty", queueNames: ["Parts"] },
+    ]);
+  });
+
+  test("andon.changed replaces the light and keeps the name order", () => {
+    const next = applyAndonEvent(
+      [andon({ id: "a", name: "A", state: "green" }), andon({ id: "b", name: "B" })],
+      andon({ id: "b", name: "B", state: "red" }),
+    );
+    expect(next.find((item) => item.id === "b")?.state).toBe("red");
+    expect(next.map((item) => item.id)).toEqual(["a", "b"]);
   });
 });
 
