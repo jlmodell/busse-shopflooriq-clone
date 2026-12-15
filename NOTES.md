@@ -143,6 +143,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.6 | Playwright smoke: login, kiosk, TV, admin against mocked APIs | [GROK] | REVIEW |
 | 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
 | 2.8 | Kiosk: show the station's queues, andons, and who is on duty, plus open requests, before any action | [GROK] | REVIEW |
+| 2.9 | Admin → Stations: line field is a dropdown of line names (was a text box for the internal id) | [GROK] | IN PROGRESS |
 
 ### Phase 2
 
