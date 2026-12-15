@@ -55,6 +55,15 @@ func TestLoadMinimalExport(t *testing.T) {
 	if r.Stations[1].QueueIDs[0] != "sfiq-q-24" { // CNV2 not in GetAllStatus -> history fallback
 		t.Fatalf("history fallback = %+v", r.Stations[1])
 	}
+	if len(r.Groups) != 1 || r.Groups[0].Name != "Parts Request" || r.Groups[0].MemberIDs[0] != r.Users[0].ID {
+		t.Fatalf("groups = %+v", r.Groups)
+	}
+	if l := r.Queues[0].Ladder; len(l) != 3 || l[0].Notify[0] != "group:Parts Request" || l[1].At != 900 || l[2].Andon != "red" {
+		t.Fatalf("ladder = %+v", l)
+	}
+	if r.Stations[0].Color == "" || r.Stations[0].Color == r.Stations[1].Color {
+		t.Fatalf("station colors = %q %q", r.Stations[0].Color, r.Stations[1].Color)
+	}
 	if len(r.Lines) != 1 || r.Lines[0].Name != "Hand Labor" || r.Stations[0].LineID != "sfiq-l-115" {
 		t.Fatalf("lines = %+v / %+v", r.Lines, r.Stations[0])
 	}

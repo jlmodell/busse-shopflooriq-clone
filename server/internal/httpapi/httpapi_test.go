@@ -64,7 +64,7 @@ func setup(t *testing.T) *env {
 	_ = st.Queues.Put(ctx, model.Queue{ID: "parts", Name: "Parts Request", ReasonRequired: true, Reasons: []string{"Missing parts"},
 		WaitingWarnAfter: 300, AutoEscalateAfter: 1800, Notify: map[string][]string{"0": {"parts@busseinc.com"}, "1": {"leads@busseinc.com"}}})
 	_ = st.Queues.Put(ctx, model.Queue{ID: "maint", Name: "Maintenance Request", ResultRequired: true})
-	_ = st.Stations.Put(ctx, model.Station{ID: "cnv1", Name: "CNV1", QueueIDs: []string{"parts", "maint"}})
+	_ = st.Stations.Put(ctx, model.Station{ID: "cnv1", Name: "CNV1", QueueIDs: []string{"parts", "maint"}, Color: "#2F80ED"})
 	_ = st.Andons.Put(ctx, model.Andon{ID: "a1", Name: "Parts_Prep", GoveeDevice: "55:24", GoveeModel: "H6052", QueueIDs: []string{"parts"}})
 	_ = st.Users.Put(ctx, model.User{ID: "u-resp", Email: "resp@busseinc.com", Name: "Resp", Active: true, Roles: []string{model.RoleResponder}})
 	m := &mail.Capture{}
@@ -202,8 +202,8 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 	if resp.StatusCode != 409 {
 		t.Fatalf("dup %d", resp.StatusCode)
 	}
-	// andon goes yellow
-	waitFor(t, func() bool { return e.lights.state("55:24") == "yellow" })
+	// responder-area light shows the requesting station's color
+	waitFor(t, func() bool { return e.lights.state("55:24") == "#2F80ED" })
 
 	// kiosk cannot accept
 	resp, _ = e.do("POST", "/api/v1/tickets/"+id+"/actions", `{"action":"accept"}`, kiosk)
@@ -211,12 +211,11 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 		t.Fatalf("kiosk accept %d", resp.StatusCode)
 	}
 
-	// 6 minutes later the tick escalates to level 1: leads emailed, andon red
+	// 6 minutes later the tick escalates to level 1 (overdue): leads emailed; light keeps the station color
 	e.clock.Add(6 * time.Minute)
 	if err := e.a.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.lights.state("55:24") == "red" })
 	waitFor(t, func() bool {
 		for _, m := range e.mail.Sent() {
 			if strings.Contains(m.Subject, "OVERDUE") && m.To[0] == "leads@busseinc.com" {
@@ -225,6 +224,12 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 		}
 		return false
 	})
+	// 30 minutes: escalated rung -> red
+	e.clock.Add(25 * time.Minute)
+	if err := e.a.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return e.lights.state("55:24") == "#FF0000" })
 
 	// responder accepts, then completes; andon back to green
 	resp_ := e.login("resp@busseinc.com")
@@ -244,7 +249,7 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 
 	// events recorded for reporting
 	evs, _ := e.a.Store.TicketEvents.Find(context.Background(), store.Filter{"ticketId": {id}})
-	if len(evs) != 4 { // create, escalate, accept, complete
+	if len(evs) != 5 { // create, escalate x2, accept, complete
 		t.Fatalf("events = %d", len(evs))
 	}
 }

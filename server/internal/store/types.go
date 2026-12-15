@@ -21,4 +21,5 @@ type (
 	chanT      = model.Channel
 	auditT     = model.AuditEntry
 	outboxT    = model.OutboxMessage
+	groupT     = model.Group
 )

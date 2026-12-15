@@ -18,6 +18,7 @@ import (
 
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/escalation"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/flow"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/mail"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
@@ -320,13 +321,15 @@ func (a *App) CreateTicket(ctx context.Context, p Principal, in NewTicket) (mode
 	}
 	now := a.now()
 	t := model.Ticket{ID: model.NewID(), QueueID: q.ID, StationID: st.ID, Status: ticket.Waiting,
-		Reason: strings.TrimSpace(in.Reason), Note: strings.TrimSpace(in.Note), CreatedBy: p.ActorID(), CreatedAt: now, UpdatedAt: now}
+		Reason: strings.TrimSpace(in.Reason), Note: strings.TrimSpace(in.Note), CreatedBy: p.ActorID(), CreatedAt: now, UpdatedAt: now, RungAt: now}
+	dir, _ := a.directory(ctx)
+	send := a.climb(&t, q, dir, -1, 0, false)
 	if err := a.Store.Tickets.Put(ctx, t); err != nil {
 		return t, err
 	}
 	a.event(ctx, t, "create", p.ActorID(), "", string(t.Status), nil)
 	a.Hub.Publish(hub.Event{Type: "ticket.created", StationID: t.StationID, QueueID: t.QueueID, Data: t})
-	go a.notify(context.WithoutCancel(ctx), t, q, st, 0)
+	go send(context.WithoutCancel(ctx), st)
 	a.RefreshAndons(ctx)
 	return t, nil
 }
@@ -369,7 +372,10 @@ func (a *App) ActOnTicket(ctx context.Context, p Principal, id string, cmd ticke
 	if cmd.Action == ticket.Transfer && nt.QueueID != t.QueueID {
 		if nq, err := a.Store.Queues.Get(ctx, nt.QueueID); err == nil {
 			st, _ := a.Store.Stations.Get(ctx, nt.StationID)
-			go a.notify(context.WithoutCancel(ctx), nt, nq, st, 0)
+			dir, _ := a.directory(ctx)
+			send := a.climb(&nt, nq, dir, -1, 0, false)
+			_ = a.Store.Tickets.Put(ctx, nt)
+			go send(context.WithoutCancel(ctx), st)
 		}
 	}
 	a.RefreshAndons(ctx)
@@ -432,10 +438,17 @@ func (a *App) event(ctx context.Context, t model.Ticket, action, actor, from, to
 // notify emails the queue's hunt group for a level and logs the attempt.
 // "0" is a new ticket, "1" overdue, "2" escalated. internal/notify renders
 // the text and HTML and retries. No phone or web push.
-func (a *App) notify(ctx context.Context, t model.Ticket, q model.Queue, st model.Station, level int) {
+func (a *App) notify(ctx context.Context, t model.Ticket, q model.Queue, st model.Station, level int, to []string, reminder bool) {
+	if len(to) == 0 {
+		return
+	}
+	q.Notify = map[string][]string{fmt.Sprint(level): to}
 	msg, ok := notify.Render(notify.Notice{Ticket: t, Queue: q, Station: st, Level: level, PublicURL: a.Cfg.PublicURL})
 	if !ok {
 		return
+	}
+	if reminder {
+		msg.Subject = "[Reminder] " + msg.Subject
 	}
 	err := notify.Deliver(ctx, a.Mail.Send, msg, notify.Attempts, a.deliverSleep)
 	logEntry := model.NotificationLog{ID: model.NewID(), TicketID: t.ID, Level: level, To: msg.To, Subject: msg.Subject, At: a.now()}
@@ -503,6 +516,90 @@ func (a *App) loc() *time.Location {
 	return time.UTC
 }
 
+// ---------- comms ladder ----------
+
+// directory loads people, hunt groups and who is busy (holding an
+// accepted/started request).
+func (a *App) directory(ctx context.Context) (flow.Directory, error) {
+	users, err := a.Store.Users.Find(ctx, nil)
+	if err != nil {
+		return flow.Directory{}, err
+	}
+	groups, err := a.Store.Groups.Find(ctx, nil)
+	if err != nil {
+		return flow.Directory{}, err
+	}
+	busy := map[string]bool{}
+	held, _ := a.Store.Tickets.Find(ctx, store.Filter{"status": {string(ticket.Accepted), string(ticket.Started)}})
+	for _, t := range held {
+		if t.AssigneeID != "" {
+			busy[t.AssigneeID] = true
+		}
+	}
+	return flow.Directory{Users: users, Groups: groups, Busy: busy}, nil
+}
+
+// climb moves t from rung `from` to rung `to` (cumulative: every rung in
+// between is reached) or re-pings everyone reached. It updates t.Level,
+// t.Reached and t.RungAt and returns a func that sends the messages (call it
+// after t is saved).
+func (a *App) climb(t *model.Ticket, q model.Queue, dir flow.Directory, from, to int, ping bool) func(context.Context, model.Station) {
+	ladder := flow.Ladder(q)
+	type batch struct {
+		level    int
+		emails   []string
+		channels []string
+		reminder bool
+	}
+	var out []batch
+	if ping {
+		ch := []string{"email"}
+		if to < len(ladder) {
+			ch = ladder[to].Channels
+		}
+		out = append(out, batch{level: to, emails: append([]string(nil), t.Reached...), channels: ch, reminder: true})
+	} else {
+		for l := from + 1; l <= to && l < len(ladder); l++ {
+			rc, problems := dir.Resolve(ladder[l].Notify)
+			if len(problems) > 0 {
+				slog.Warn("ladder target problem", "queue", q.Name, "rung", l, "problems", problems)
+			}
+			var fresh []string
+			for _, e := range rc.Emails {
+				if !slices.Contains(t.Reached, e) {
+					fresh = append(fresh, e)
+					t.Reached = append(t.Reached, e)
+				}
+			}
+			if len(fresh) == 0 {
+				// Rung adds nobody new (e.g. "Overdue" to the same group): tell them
+				// again so the overdue/escalated notice still goes out.
+				fresh = rc.Emails
+			}
+			out = append(out, batch{level: l, emails: fresh, channels: ladder[l].Channels})
+		}
+	}
+	if to >= 0 {
+		t.Level = to
+	}
+	t.RungAt = a.now()
+	snapshot := *t
+	return func(ctx context.Context, st model.Station) {
+		for _, b := range out {
+			if len(b.channels) == 0 || slices.Contains(b.channels, "email") {
+				a.notify(ctx, snapshot, q, st, b.level, b.emails, b.reminder)
+			}
+			for _, ch := range b.channels {
+				if ch != "email" && ch != "screen" && len(b.emails) > 0 {
+					// push / sms / call / teams aren't wired yet (provider TBD); record it.
+					_ = a.Store.Notifications.Put(ctx, model.NotificationLog{ID: model.NewID(), TicketID: snapshot.ID, Level: b.level,
+						To: b.emails, Subject: ch, Error: "channel not configured yet", At: a.now()})
+				}
+			}
+		}
+	}
+}
+
 // ---------- scheduler ----------
 
 // Tick raises overdue tickets, notifies, and refreshes andons.
@@ -523,18 +620,33 @@ func (a *App) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range escalation.EvaluateWith(open, byID, a.now(), clock) {
-		t := r.Ticket
+	dir, err := a.directory(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range open {
+		q, ok := byID[t.QueueID]
+		if !ok {
+			continue
+		}
+		step := flow.Next(t, q, dir, flow.Elapsed(clock(q)), a.now())
+		if step.Level == t.Level && !step.Ping {
+			continue
+		}
+		from := t.Level
+		send := a.climb(&t, q, dir, from, step.Level, step.Ping)
 		t.UpdatedAt = a.now()
 		if err := a.Store.Tickets.Put(ctx, t); err != nil {
 			return err
 		}
-		a.event(ctx, t, "escalate", "system", fmt.Sprint(r.From), fmt.Sprint(t.Level), nil)
+		action := "escalate"
+		if step.Ping {
+			action = "remind"
+		}
+		a.event(ctx, t, action, "system", fmt.Sprint(from), fmt.Sprint(t.Level), map[string]any{"why": step.Reason})
 		a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: t.StationID, QueueID: t.QueueID, Data: t})
 		st, _ := a.Store.Stations.Get(ctx, t.StationID)
-		for l := r.From + 1; l <= t.Level; l++ {
-			a.notify(ctx, t, byID[t.QueueID], st, l)
-		}
+		send(ctx, st)
 	}
 	a.RefreshAndons(ctx)
 	if _, err := a.FlushOutbox(ctx); err != nil {
@@ -554,10 +666,21 @@ func (a *App) RefreshAndons(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	qs, _ := a.Store.Queues.Find(ctx, nil)
+	sts, _ := a.Store.Stations.Find(ctx, nil)
+	queues := map[string]model.Queue{}
+	for _, q := range qs {
+		queues[q.ID] = q
+	}
+	stations := map[string]model.Station{}
+	for _, st := range sts {
+		stations[st.ID] = st
+	}
 	for _, an := range andons {
 		s := escalation.AndonState(an, open)
-		if s != an.State {
-			an.State, an.UpdatedAt = s, a.now()
+		c := flow.LightColor(an, open, queues, stations)
+		if s != an.State || c != an.Color {
+			an.State, an.Color, an.UpdatedAt = s, c, a.now()
 			_ = a.Store.Andons.Put(ctx, an)
 			a.Hub.Publish(hub.Event{Type: "andon.changed", Data: an})
 		}
@@ -575,19 +698,22 @@ func (a *App) pushLight(ctx context.Context, an model.Andon) {
 	if a.lightCur == nil {
 		a.lightCur = map[string]string{}
 	}
-	if a.lightCur[an.ID] == an.State {
+	phys := an.Color // "#rrggbb" of the requesting station, or "" = off
+	if phys == "" && a.Cfg.IdleGreen {
+		phys = model.AndonGreen
+	}
+	if phys == "" {
+		phys = model.AndonOff
+	}
+	if a.lightCur[an.ID] == phys {
 		a.lightMu.Unlock()
 		return
 	}
-	a.lightCur[an.ID] = an.State
+	a.lightCur[an.ID] = phys
 	a.lightMu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
-		phys := an.State
-		if phys == model.AndonGreen && !a.Cfg.IdleGreen {
-			phys = model.AndonOff
-		}
 		if err := a.Lights.Set(ctx, an.GoveeDevice, an.GoveeModel, phys); err != nil {
 			a.lightMu.Lock()
 			delete(a.lightCur, an.ID) // retry next tick

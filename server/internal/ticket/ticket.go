@@ -52,8 +52,10 @@ type Ticket struct {
 	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
 	AcceptedAt time.Time `json:"acceptedAt,omitzero" bson:"acceptedAt,omitempty"`
 	ClosedAt   time.Time `json:"closedAt,omitzero" bson:"closedAt,omitempty"`
-	Level      int       `json:"level" bson:"level"`                       // escalation level, 0 = none
-	Source     string    `json:"source,omitempty" bson:"source,omitempty"` // "sfiq" for imported history
+	Level      int       `json:"level" bson:"level"`                         // escalation level, 0 = none
+	Source     string    `json:"source,omitempty" bson:"source,omitempty"`   // "sfiq" for imported history
+	RungAt     time.Time `json:"rungAt,omitzero" bson:"rungAt,omitempty"`    // when the current rung (or last repeat ping) fired
+	Reached    []string  `json:"reached,omitempty" bson:"reached,omitempty"` // emails reached so far (cumulative)
 }
 
 // Open reports whether the ticket still needs work.
@@ -125,7 +127,7 @@ func Apply(t Ticket, q QueueRules, cmd Command) (Ticket, error) {
 		if cmd.ToQueueID != "" {
 			t.QueueID = cmd.ToQueueID
 		}
-		t.Status, t.AssigneeID, t.Level, t.AcceptedAt = Waiting, cmd.ToUserID, 0, time.Time{}
+		t.Status, t.AssigneeID, t.Level, t.AcceptedAt, t.Reached, t.RungAt = Waiting, cmd.ToUserID, 0, time.Time{}, nil, cmd.At
 		if cmd.ToUserID != "" {
 			t.Status, t.AcceptedAt = Accepted, cmd.At
 		}

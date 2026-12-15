@@ -142,7 +142,7 @@ func runImport(args []string) error {
 			}
 		}
 	}
-	fmt.Printf("lines %d, channels %d, ", len(r.Lines), len(r.Channels))
+	fmt.Printf("hunt groups %d, lines %d, channels %d, ", len(r.Groups), len(r.Lines), len(r.Channels))
 	fmt.Printf("queues %d, stations %d, andons %d, users %d, shifts %d, break calendars %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users), len(r.Shifts), len(r.Calendars))
 	for _, w := range r.Warnings {
 		fmt.Println("warning:", w)
@@ -288,6 +288,30 @@ func mustLoc(name string) *time.Location {
 }
 
 func writeImport(ctx context.Context, st *store.Store, r importer.Result) error {
+	// Users first: someone who already signed in keeps their id, so remap
+	// hunt-group members to the stored ids.
+	idMap := map[string]string{}
+	for _, u := range r.Users {
+		orig := u.ID
+		if existing, err := store.One(ctx, st.Users, store.Filter{"email": {u.Email}}); err == nil {
+			u.ID, u.CreatedAt = existing.ID, existing.CreatedAt
+			u.Department, u.Title, u.ManagerID, u.Phone = existing.Department, existing.Title, existing.ManagerID, existing.Phone
+		}
+		idMap[orig] = u.ID
+		if err := st.Users.Put(ctx, u); err != nil {
+			return err
+		}
+	}
+	for _, x := range r.Groups {
+		for i, m := range x.MemberIDs {
+			if v, ok := idMap[m]; ok {
+				x.MemberIDs[i] = v
+			}
+		}
+		if err := st.Groups.Put(ctx, x); err != nil {
+			return err
+		}
+	}
 	for _, x := range r.Lines {
 		if err := st.Lines.Put(ctx, x); err != nil {
 			return err
@@ -320,14 +344,6 @@ func writeImport(ctx context.Context, st *store.Store, r importer.Result) error 
 	}
 	for _, a := range r.Andons {
 		if err := st.Andons.Put(ctx, a); err != nil {
-			return err
-		}
-	}
-	for _, u := range r.Users {
-		if existing, err := store.One(ctx, st.Users, store.Filter{"email": {u.Email}}); err == nil {
-			u.ID, u.CreatedAt = existing.ID, existing.CreatedAt
-		}
-		if err := st.Users.Put(ctx, u); err != nil {
 			return err
 		}
 	}

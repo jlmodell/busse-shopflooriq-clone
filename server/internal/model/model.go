@@ -25,15 +25,20 @@ const (
 )
 
 type User struct {
-	ID        string    `json:"id" bson:"_id"`
-	Email     string    `json:"email" bson:"email"`
-	Name      string    `json:"name" bson:"name"`
-	Roles     []string  `json:"roles" bson:"roles"`
-	Active    bool      `json:"active" bson:"active"`
-	QueueIDs  []string  `json:"queueIds" bson:"queueIds"`
-	SfiqID    string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
-	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+	ID       string   `json:"id" bson:"_id"`
+	Email    string   `json:"email" bson:"email"`
+	Name     string   `json:"name" bson:"name"`
+	Roles    []string `json:"roles" bson:"roles"`
+	Active   bool     `json:"active" bson:"active"`
+	QueueIDs []string `json:"queueIds" bson:"queueIds"`
+	// People directory (spreadsheet import): drives manager-of / dept / role targets.
+	Department string    `json:"department" bson:"department"`
+	Title      string    `json:"title" bson:"title"`
+	ManagerID  string    `json:"managerId" bson:"managerId"`
+	Phone      string    `json:"phone" bson:"phone"`
+	SfiqID     string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
 }
 
 func (u User) GetID() string { return u.ID }
@@ -97,9 +102,17 @@ type Queue struct {
 	Escalation        []any               `json:"escalation" bson:"escalation"`
 	OnlineUserIDs     []string            `json:"onlineUserIds" bson:"onlineUserIds"`
 	CalendarID        string              `json:"calendarId" bson:"calendarId"` // break calendar; "" = shifts only
-	SfiqID            string              `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
-	CreatedAt         time.Time           `json:"createdAt" bson:"createdAt"`
-	UpdatedAt         time.Time           `json:"updatedAt" bson:"updatedAt"`
+	// Comms flow (docs/COMMS.md). Empty Ladder = derived from the legacy
+	// notify/timer fields above, so old queues keep working unchanged.
+	Ladder    []Rung    `json:"ladder" bson:"ladder"`
+	StopOn    string    `json:"stopOn" bson:"stopOn"`     // "accept" (default) | "complete": when the ladder stops climbing
+	Repeat    int       `json:"repeat" bson:"repeat"`     // seconds; re-ping everyone reached after the last rung (0 = never)
+	SkipBusy  bool      `json:"skipBusy" bson:"skipBusy"` // jump a rung whose people are all busy on other open requests
+	Color     string    `json:"color" bson:"color"`       // "#rrggbb" for this comm in the UI
+	Message   string    `json:"message" bson:"message"`   // default message; {station} {note} {reason} {queue}
+	SfiqID    string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
 }
 
 func (q Queue) GetID() string { return q.ID }
@@ -116,6 +129,7 @@ type Station struct {
 	QueueIDs       []string  `json:"queueIds" bson:"queueIds"`
 	AndonIDs       []string  `json:"andonIds" bson:"andonIds"`
 	RequireConfirm bool      `json:"requireConfirm" bson:"requireConfirm"`
+	Color          string    `json:"color" bson:"color"` // "#rrggbb": responder-area lights show this when this station needs them
 	SfiqID         string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
 	CreatedAt      time.Time `json:"createdAt" bson:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt" bson:"updatedAt"`
@@ -139,6 +153,7 @@ type Andon struct {
 	StationIDs  []string  `json:"stationIds" bson:"stationIds"` // light shows tickets raised at these stations
 	QueueIDs    []string  `json:"queueIds" bson:"queueIds"`     // ...and tickets waiting in these queues (responder-side lights)
 	State       string    `json:"state" bson:"state"`
+	Color       string    `json:"color" bson:"color"` // what the light shows now: "#rrggbb" or "" (off)
 	LastSentAt  time.Time `json:"lastSentAt,omitzero" bson:"lastSentAt,omitempty"`
 	SfiqID      string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
 	CreatedAt   time.Time `json:"createdAt" bson:"createdAt"`
@@ -325,3 +340,26 @@ type OutboxMessage struct {
 }
 
 func (o OutboxMessage) GetID() string { return o.ID }
+
+// Rung is one step of a comms ladder. Rungs are cumulative: people reached
+// earlier stay on the request.
+type Rung struct {
+	At       int      `json:"at" bson:"at"`             // seconds of working time after the request is raised
+	Label    string   `json:"label" bson:"label"`       // e.g. "Dept manager"
+	Notify   []string `json:"notify" bson:"notify"`     // targets: group:Name, group:Name/all, user:email, email:addr, dept:Name, manager-of:<target>, role:Title
+	Channels []string `json:"channels" bson:"channels"` // screen, email, push, sms, call, teams (unbuilt ones are logged as skipped)
+	Andon    string   `json:"andon" bson:"andon"`       // "" = station color, "red", or "#rrggbb"
+}
+
+// Group is a hunt group: who gets the first rung for a department.
+type Group struct {
+	ID        string    `json:"id" bson:"_id"`
+	Name      string    `json:"name" bson:"name"`
+	MemberIDs []string  `json:"memberIds" bson:"memberIds"` // users, in call order
+	Emails    []string  `json:"emails" bson:"emails"`       // extra addresses (shared mailboxes, distribution lists)
+	Strategy  string    `json:"strategy" bson:"strategy"`   // "all" (default) | "first-available"
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (g Group) GetID() string { return g.ID }

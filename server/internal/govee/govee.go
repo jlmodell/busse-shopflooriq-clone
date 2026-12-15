@@ -197,7 +197,7 @@ func (c *Client) rollDay() {
 	}
 }
 
-// Set adapts Apply to andon state names (green/yellow/red/off), so *Client
+// Set adapts Apply to andon state names (green/yellow/red/off) or "#rrggbb", so *Client
 // satisfies app.Lights.
 func (c *Client) Set(ctx context.Context, device, model, state string) error {
 	s := State{On: true}
@@ -209,8 +209,24 @@ func (c *Client) Set(ctx context.Context, device, model, state string) error {
 	case "red":
 		s.Color = Red
 	default:
-		s.On = false
+		if col, ok := parseHex(state); ok {
+			s.Color = col
+		} else {
+			s.On = false
+		}
 	}
 	_, err := c.Apply(ctx, device, model, s)
 	return err
+}
+
+// parseHex reads "#rrggbb".
+func parseHex(h string) (Color, bool) {
+	if len(h) != 7 || h[0] != '#' {
+		return Color{}, false
+	}
+	v, err := strconv.ParseUint(h[1:], 16, 32)
+	if err != nil {
+		return Color{}, false
+	}
+	return Color{int(v >> 16 & 0xFF), int(v >> 8 & 0xFF), int(v & 0xFF)}, true
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/flow"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 )
 
@@ -49,6 +50,10 @@ var QueuesByAndon = map[int][]int{
 // 12 = "Hand Labor Breaks" (morning, lunch, afternoon, 2nd-shift breaks).
 const DefaultQueueCalendar = 12
 
+func escalateAt(warn, auto int) int { return flow.EscalateAt(warn, auto) }
+
+var queuePalette = []string{"#F2994A", "#2F80ED", "#9B51E0", "#27AE60", "#EB5757", "#00B8D9", "#F2C94C", "#BB6BD9", "#56CCF2", "#D35400", "#1ABC9C", "#E91E63"}
+
 // LineMembers assigns stations to SFIQ "line" pseudo-stations. The export
 // has no membership list; these were read from SFIQ's own line views
 // (GET /api/Station/GetAllStatus?stationId=<line>) on 2026-12-15.
@@ -62,6 +67,7 @@ var LineMembers = map[string][]string{
 }
 
 type Result struct {
+	Groups    []model.Group
 	Lines     []model.Line
 	Channels  []model.Channel
 	Shifts    []model.Shift
@@ -205,6 +211,35 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 			Roles: roles, Active: !u.IsHidden, QueueIDs: qids, SfiqID: u.ID, CreatedAt: now, UpdatedAt: now})
 	}
 
+	// Each queue's SFIQ responder list becomes a hunt group, and the queue gets
+	// an explicit ladder using it (same timings as before).
+	userByEmail := map[string]string{}
+	for _, u := range r.Users {
+		userByEmail[u.Email] = u.ID
+	}
+	for i, q := range r.Queues {
+		g := model.Group{ID: ID("g", q.SfiqID), Name: q.Name, MemberIDs: []string{}, Emails: []string{}, Strategy: "all", CreatedAt: now, UpdatedAt: now}
+		for _, e := range q.Notify["0"] {
+			if id, ok := userByEmail[e]; ok {
+				g.MemberIDs = append(g.MemberIDs, id)
+			} else {
+				g.Emails = append(g.Emails, e)
+			}
+		}
+		r.Groups = append(r.Groups, g)
+		target := "group:" + g.Name
+		ladder := []model.Rung{{At: 0, Label: "New request", Notify: []string{target}, Channels: []string{"screen", "email"}}}
+		if q.WaitingWarnAfter > 0 {
+			ladder = append(ladder, model.Rung{At: q.WaitingWarnAfter, Label: "Overdue", Notify: []string{target}, Channels: []string{"screen", "email"}})
+		}
+		if esc := escalateAt(q.WaitingWarnAfter, q.AutoEscalateAfter); esc > 0 {
+			ladder = append(ladder, model.Rung{At: esc, Label: "Escalated", Notify: []string{target}, Channels: []string{"screen", "email"}, Andon: "red"})
+		}
+		r.Queues[i].Ladder = ladder
+		r.Queues[i].StopOn = "accept"
+		r.Queues[i].Color = queuePalette[i%len(queuePalette)]
+	}
+
 	// Real station setup (queue buttons, instruction channel, order) lives in
 	// GetAllStatus; fall back to queue history when it's missing.
 	var status []struct {
@@ -278,6 +313,7 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 	}
 	for i := range r.Stations {
 		r.Stations[i].LineID = lineOf[r.Stations[i].ID]
+		r.Stations[i].Color = flow.Palette[i%len(flow.Palette)] // distinct color per station for responder lights
 	}
 
 	var chans []struct {
