@@ -26,6 +26,7 @@ import (
 	"github.com/getlantern/systray"
 	"github.com/go-toast/toast"
 	webview2 "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -163,7 +164,7 @@ func settingsWindow() {
 			c.Server = s
 		})
 		go refreshMenu()
-		w.Dispatch(w.Terminate)
+		closeWindow(w)
 		return ""
 	})
 	b, _ := json.Marshal(get().Server)
@@ -237,7 +238,7 @@ func onReady() {
 				winMu.Lock()
 				if win != nil {
 					w := win
-					w.Dispatch(w.Terminate)
+					closeWindow(w)
 				}
 				winMu.Unlock()
 				systray.Quit()
@@ -402,4 +403,14 @@ func notify(title, msg, actURL string) {
 	if err := n.Push(); err != nil {
 		_ = exec.Command("msg", "*", title+"\n"+msg).Start() // last resort
 	}
+}
+
+var postMessage = windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
+
+// closeWindow closes a webview window the same way its X button does
+// (WM_CLOSE → destroy → message loop ends). Terminate() alone only stops the
+// loop and leaves a frozen window behind.
+func closeWindow(w webview2.WebView) {
+	const wmClose = 0x0010
+	_, _, _ = postMessage.Call(uintptr(w.Window()), wmClose, 0, 0)
 }
