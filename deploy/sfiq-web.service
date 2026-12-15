@@ -10,7 +10,8 @@ WorkingDirectory=/opt/sfiq/web
 Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=SFIQ_SERVER_URL=http://127.0.0.1:8080
-ExecStart=/usr/bin/npm run start
+# Call next directly: npm wants a writable ~/.npm, which ProtectSystem=strict blocks.
+ExecStart=/usr/bin/node /opt/sfiq/web/node_modules/next/dist/bin/next start -p 3000
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
