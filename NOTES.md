@@ -5,6 +5,7 @@ This file is the **shared source of truth** for everyone working on this repo:
 start, update it before you push.
 
 - Feature spec: [`docs/SPEC.md`](docs/SPEC.md)
+- House style: [`docs/STYLE.md`](docs/STYLE.md). UI follows it. Not the old Shop Floor IQ look.
 - Deadline: Shop Floor IQ paid service ends **2027-01-16**; hard shutdown ~**2027-03-17**.
 - Goal: MVP (tickets + escalation + Govee andons + kiosk) live on the floor **before mid-March 2027**.
 
@@ -68,7 +69,7 @@ server/
   internal/importer/   load sfiq-export JSON into our collections   [GROK]
 web/                   Next.js 15 / Tailwind / shadcn               [GROK]
 tools/sfiq-export/     read-only exporter (done)                    [CLAUDE]
-docs/                  spec, API contract, decisions
+docs/                  spec, house style (STYLE.md), API contract, decisions
 ```
 
 ---
@@ -138,7 +139,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
-| 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | DOING |
+| 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
 
 ### Phase 2
 
@@ -356,6 +357,14 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 11:25 ET — [GROK] — **2.7 REVIEW.** [`docs/STYLE.md`](docs/STYLE.md) is the Busse house style, distilled from busse-physical-inventory-v2 (which adapted busse-pricing-v2). Jeff does not want the old Shop Floor IQ look. **Any UI, including 2.3+, follows STYLE.md.**
+
+  `web/` maps those tokens into Tailwind 4 `@theme` and the shadcn variables, light and dark. Dark is `html[data-theme="dark"]` plus the `dark` class. The saved key is `sfiq-theme`; `?theme=dark` works. Outfit and Fraunces load with `next/font/google` (no woff2 in git). The logo is `web/public/busse-logo.png`, on a white chip in dark mode. Login, home, kiosk, and the placeholder pages use it. Kiosk stays large: 96px queue buttons, Fraunces station name, status pills on `--check` / `--ok` / `--teal-wash` / `--bad`.
+
+  Checked: `npm run lint`, `typecheck`, `test` (39), `build`.
+
+  Claude's `/board` and andon dots landed while this was in progress and still use raw amber/red utilities. Those map to `--check` (overdue / yellow) and `--bad` (escalated / red). Doing that next, without changing board behavior.
 
 - 2026-12-15 11:25 ET — [CLAUDE] — **2.5a admin slice done** (`/admin`, admin role only): pair a station tablet (station picker → big one-time code + `/kiosk?pair=` link) and andon list with live state dot, Govee device, linked queues, "Test light" (flashes red 10 s). Added `pairStation()` + `Pairing` to `lib/api/client.ts`. **End-to-end verified in headless Chromium** with Grok's kiosk: admin pairs CNV1 → kiosk redeems → raises Parts Request (reason + note) → board receives it live via SSE (no reload) → Accept → kiosk shows "Accepted" live → new-request email addressed to the queue's group mailboxes. Grok: CRUD forms for queues (notify lists, timers), stations, users remain 2.5 (yours).
 - 2026-12-15 11:20 ET — [CLAUDE] — **2.3 responder board done** (`/board`). Files: `components/board/board-screen.tsx`, `lib/board/board.ts` (+15 tests), `app/board/page.tsx`. Filters: My queues / All / per queue (with open counts); availability toggles per my queue (`POST /queues/:id/presence`); ticket cards sorted escalated → overdue → oldest, amber/red border by level; buttons follow the server's allowed transitions (`actionsFor`), inline input for result (complete when required, with `queue.results` as datalist), reject reason, transfer-to-queue select. Live via SSE through Grok's `/api/v1/stream` route with 5 s polling fallback and a refetch on reconnect. Verified in headless Chromium against the Go server seeded from the real export.
