@@ -84,7 +84,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | `sessions` | `tokenHash`, `userId` or `stationId` (kiosk), `expiresAt` (TTL), `userAgent`, `revoked` |
 | `stations` | `name`, `lineId`, `order`, `queueIds`, `andonIds`, `requireConfirm`, `sfiqId` |
 | `lines` | `name`, `stationIds` |
-| `queues` | `name`, `reasons[]`, `results[]`, `reasonRequired`, `resultRequired`, `multipleAllowed`, `cancelAllowed`, `waitingWarnAfter`, `assignedWarnAfter`, `autoEscalateAfter`, `depthThreshold`, `escalation[]` (levels), `sfiqId` |
+| `queues` | `notify` (map level → email list, e.g. hunt-group addresses), `name`, `reasons[]`, `results[]`, `reasonRequired`, `resultRequired`, `multipleAllowed`, `cancelAllowed`, `waitingWarnAfter`, `assignedWarnAfter`, `autoEscalateAfter`, `depthThreshold`, `escalation[]` (levels), `sfiqId` |
 | `tickets` | see `internal/ticket.Ticket`; plus `history[]` is **not** embedded — use `ticket_events` |
 | `ticket_events` | `ticketId`, `action`, `actorId`, `from`, `to`, `at`, `payload` — append-only, feeds Metabase |
 | `andons` | `name`, `goveeDevice`, `goveeModel`, `stationIds`, `state`, `lastSentAt` |
@@ -124,7 +124,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | TODO |
 | 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | TODO |
 | 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | TODO |
-| 1.12 | Notifier interface + Teams incoming-webhook impl + email fallback | [GROK] | TODO |
+| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients; Teams optional later. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log` | [GROK] | TODO |
 | 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [GROK] | TODO |
 
 ### Phase 1 — MVP web (`web/`)
@@ -366,4 +366,5 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Login = 6-digit email code, `@busseinc.com` only; kiosk tokens for shared tablets | Jeff |
 | 2026-12-15 | Commit directly to `main`, small and frequent | Jeff |
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
+| 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt-group addresses configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
 | 2026-12-15 | IT/ops alerts (scheduler stalled, Govee errors/429s, budget near limit, SMTP failures) go to a webhook set by `OPS_WEBHOOK_URL`; Discord format by default (IT already uses it), Teams supported via `OPS_WEBHOOK_KIND=teams`. Separate from floor ticket notifications. Alerts are deduplicated (same alert at most once per 15 min). | Claude (Jeff delegated) |
