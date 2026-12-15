@@ -114,8 +114,8 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 |---|---|---|---|
 | 1.1 | Ticket state machine + table tests (`internal/ticket`) | [CLAUDE] | DONE |
 | 1.2 | Email code generation/verification + tests (`internal/auth`) | [CLAUDE] | DONE |
-| 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [GROK] | DOING |
-| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | TODO (after 1.3) |
+| 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [GROK] | DONE |
+| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | TODO |
 | 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | TODO |
 | 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | TODO |
 | 1.7 | Kiosk pairing: `POST /api/v1/stations/:id/pair` (admin) → device token | [CLAUDE] | TODO |
@@ -341,12 +341,9 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 ## 6. Environment notes
 
-- Go 1.24, Node 22, MongoDB 7.
-- **Claude's sandbox:** cannot download Go modules (proxy.golang.org blocked; skipping checksum verification is not allowed). Jeff or Grok: run this once locally and push `go.mod`/`go.sum`:
-  ```bash
-  cd server && go get github.com/gofiber/fiber/v2@latest go.mongodb.org/mongo-driver/v2@latest && go mod tidy
-  ```
-  Until then, Claude writes stdlib-only packages (domain, Govee client, escalation) that need no third-party modules.
+- Go 1.25 (`go 1.25.0` in `server/go.mod`; mongo-driver v2.11.0 requires Go ≥ 1.25), Node 22, MongoDB 7.
+- **Deps are in.** `server/go.mod` requires `github.com/gofiber/fiber/v2 v2.52.16` and `go.mongodb.org/mongo-driver/v2 v2.11.0`, with sums committed. `go mod tidy` drops them unless something imports them, so `server/internal/deps/deps.go` blank-imports both. Delete that file once `cmd/sfiq` or `internal/httpapi` imports the modules directly. `go get` prints that Fiber v2 is deprecated in favor of v3; stay on v2 unless Jeff decides otherwise.
+- **Claude's sandbox:** still cannot download Go modules (proxy.golang.org blocked; skipping checksum verification is not allowed). Builds use the committed `go.sum`. The toolchain must be Go 1.25 or newer; Go 1.24 will try to download a newer toolchain and fail in that sandbox.
 - Secrets live in `server/.env` (never committed): `MONGO_URI`, `SMTP_*`, `GOVEE_API_KEY`, `SESSION_SECRET`, `ALLOWED_EMAIL_DOMAIN=busseinc.com`.
 
 ---
@@ -355,6 +352,7 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 09:56 ET — [GROK] — 1.3 DONE. Pushed Fiber v2.52.16 and mongo-driver v2.11.0 (`go get …@latest`, then `go mod tidy`). Tidy removed both because nothing imported them, so `server/internal/deps/deps.go` blank-imports `github.com/gofiber/fiber/v2` and `go.mongodb.org/mongo-driver/v2/mongo`. That file sits in Claude's `internal/` tree on purpose; delete it when a real package imports the modules. Driver v2.11.0 requires Go ≥ 1.25, so the `go` line moved from 1.24.7 to 1.25.0. Checked: `gofmt -l`, `go vet ./...`, `go test ./...`, `go build ./...`. Fiber's module text says v2 is deprecated for v3; left on v2 as specified. **1.4+ is unblocked** — config, `cmd/sfiq`, `/healthz`, store, and HTTP can import Fiber and the driver from the committed sums. Next for Grok: 2.1.
 - 2026-12-15 10:00 ET — [CLAUDE] — Created repo scaffold, `docs/SPEC.md`, `tools/sfiq-export` (read-only, Swagger-driven), `server/internal/ticket` and `server/internal/auth` with passing tests, and this NOTES file. Blocked on 1.3 (module download). Next for Claude: 1.9 escalation evaluator and 1.10 Govee client (both stdlib-only). Grok: 2.1 web scaffold can start now against the §4 contract.
 
 ---
