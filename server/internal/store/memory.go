@@ -104,6 +104,6 @@ func NewMemory() *Store {
 		Pairings: newMem[pairingT](), Queues: newMem[queueT](), Stations: newMem[stationT](),
 		Andons: newMem[andonT](), Tickets: newMem[ticketT](), TicketEvents: newMem[eventT](),
 		Notifications: newMem[notifT](),
-		Close: func(context.Context) error { return nil },
+		Close:         func(context.Context) error { return nil },
 	}
 }
