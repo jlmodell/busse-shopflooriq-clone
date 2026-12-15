@@ -32,7 +32,7 @@ export function SiteChrome({
       <header className="top">
         <div className="top-row">
           <Link href="/" className="brand">
-            <BusseLogo />
+            <BusseLogo href={null} />
           </Link>
           <div className="ml-auto">
             <ThemeToggle />

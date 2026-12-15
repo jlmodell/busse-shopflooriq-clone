@@ -554,7 +554,7 @@ export function KioskScreen({ routeStationId }: { routeStationId?: string } = {}
     <div className="kiosk-shell">
       <header className="kiosk-header">
         <div className="flex items-center gap-4">
-          <BusseLogo />
+          <BusseLogo href="/kiosk" />
           <div>
             <p className="eyebrow">Station</p>
             <h1 className="text-5xl">{view.station.name}</h1>
@@ -721,7 +721,7 @@ export function KioskScreen({ routeStationId }: { routeStationId?: string } = {}
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="kiosk-shell px-6 py-8">
-      <BusseLogo />
+      <BusseLogo href="/kiosk" />
       <h1 className="mt-6 text-5xl">{title}</h1>
       <div className="mt-6">{children}</div>
     </div>
