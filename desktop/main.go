@@ -164,6 +164,7 @@ func settingsWindow() {
 			c.Server = s
 		})
 		go refreshMenu()
+		go reloadMain() // show the new server right away
 		closeWindow(w)
 		return ""
 	})
@@ -413,4 +414,14 @@ var postMessage = windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
 func closeWindow(w webview2.WebView) {
 	const wmClose = 0x0010
 	_, _, _ = postMessage.Call(uintptr(w.Window()), wmClose, 0, 0)
+}
+
+// reloadMain points an open main window at the current server.
+func reloadMain() {
+	winMu.Lock()
+	m := win
+	winMu.Unlock()
+	if m != nil {
+		m.Dispatch(func() { m.Navigate(strings.TrimRight(get().Server, "/") + "/") })
+	}
 }
