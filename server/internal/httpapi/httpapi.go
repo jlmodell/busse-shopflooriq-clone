@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -144,8 +145,11 @@ func errorHandler(c fiber.Ctx, err error) error {
 		status, code = 400, "invalid"
 	}
 	msg := err.Error()
-	if status == 500 {
+	if status >= 500 {
+		slog.Error("request failed", "method", c.Method(), "path", c.Path(), "err", err)
 		msg = "internal error"
+	} else {
+		slog.Info("request rejected", "method", c.Method(), "path", c.Path(), "status", status, "code", code)
 	}
 	return c.Status(status).JSON(fiber.Map{"error": code, "message": msg})
 }
