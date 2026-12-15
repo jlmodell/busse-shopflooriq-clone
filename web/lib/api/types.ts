@@ -194,6 +194,32 @@ export type Station = {
   updatedAt: string;
 };
 
+/** TV group. `station.lineId` matches `id`. */
+export type Line = {
+  id: string;
+  name: string;
+  stationIds: string[];
+  order: number;
+  sfiqId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+/** Instruction text for a station. `GET /channels` returns this shape. */
+export type Channel = {
+  id: string;
+  name: string;
+  body: string;
+  stationIds: string[];
+};
+
+/** Assigned queue responder. No email. `online` is who is on duty right now. */
+export type Responder = {
+  id: string;
+  name: string;
+  online: boolean;
+};
+
 export type Andon = {
   id: string;
   name: string;

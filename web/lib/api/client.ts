@@ -5,9 +5,12 @@ import {
   type AdminResource,
   type Andon,
   type BreakCalendar,
+  type Channel,
   type CreateTicketBody,
+  type Line,
   type Me,
   type Queue,
+  type Responder,
   type Shift,
   type Station,
   type Ticket,
@@ -196,6 +199,25 @@ export async function listShifts(): Promise<Shift[]> {
 /** GET /calendars — break calendars. Any signed-in person. */
 export async function listCalendars(): Promise<BreakCalendar[]> {
   return assertList(await request<unknown>("/calendars", { expect: "2xx" }), "Calendar");
+}
+
+/** GET /lines — named groups for the TV. Any signed-in person or kiosk. */
+export async function listLines(): Promise<Line[]> {
+  return assertList(await request<unknown>("/lines", { expect: "2xx" }), "Line");
+}
+
+/** GET /channels?station= — instruction text. A kiosk is forced to its own station. */
+export async function listChannels(station?: string): Promise<Channel[]> {
+  const query = station ? `?station=${encodeURIComponent(station)}` : "";
+  return assertList(await request<unknown>(`/channels${query}`, { expect: "2xx" }), "Channel");
+}
+
+/** GET /queues/:id/responders — assigned people and who is on duty. No email. */
+export async function listQueueResponders(queueId: string): Promise<Responder[]> {
+  return assertList(
+    await request<unknown>(`/queues/${encodeURIComponent(queueId)}/responders`, { expect: "2xx" }),
+    "Responder",
+  );
 }
 
 /** POST /auth/kiosk — redeems a one-time pairing code and sets `sfiq_session`. */

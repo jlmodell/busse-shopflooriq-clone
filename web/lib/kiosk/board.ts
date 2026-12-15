@@ -1,4 +1,4 @@
-import type { Andon, Queue, Station, Ticket, TicketStatus } from "@/lib/api/types";
+import type { Andon, Channel, Queue, Responder, Station, Ticket, TicketStatus } from "@/lib/api/types";
 
 /** Statuses the kiosk list shows. Matches `status=open` on GET /tickets. */
 export const OPEN_STATUSES: ReadonlySet<TicketStatus> = new Set([
@@ -221,6 +221,58 @@ export function respondersOnline(
   return [...acc.values()].sort(
     (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
   );
+}
+
+export type DutyPerson = { id: string; name: string; online: boolean };
+
+/**
+ * Assigned responders, plus anyone online who is not on that list.
+ * On duty sorts first. Names with no email come from the responders route.
+ */
+export function dutyRoster(
+  responders: Responder[],
+  onlineIds: string[],
+  names: { id: string; name: string }[],
+): DutyPerson[] {
+  const byId = new Map(names.map((person) => [person.id, person.name.trim()]));
+  const acc = new Map<string, DutyPerson>();
+  for (const person of responders) {
+    if (person.id === "") {
+      continue;
+    }
+    acc.set(person.id, {
+      id: person.id,
+      name: person.name.trim() || byId.get(person.id) || "Responder",
+      online: person.online,
+    });
+  }
+  for (const id of onlineIds) {
+    if (id === "") {
+      continue;
+    }
+    const row = acc.get(id);
+    if (row) {
+      row.online = true;
+    } else {
+      acc.set(id, { id, name: byId.get(id) || "On duty", online: true });
+    }
+  }
+  return [...acc.values()].sort(
+    (a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
+}
+
+/** Channels whose station list includes this station. */
+export function channelsForStation(channels: Channel[], stationId: string): Channel[] {
+  return channels
+    .filter((channel) => channel.stationIds.includes(stationId))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/** Replace one channel from a `channel.changed` frame. */
+export function applyChannel(channels: Channel[], next: Channel): Channel[] {
+  const rest = channels.filter((channel) => channel.id !== next.id);
+  return [...rest, next].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 /** Replace one andon from an `andon.changed` frame. Unknown ids are added. */

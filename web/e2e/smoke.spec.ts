@@ -29,6 +29,8 @@ test("kiosk shows the station, its open request, and the request picker", async 
   await expect(page.getByText("Missing piece")).toBeVisible();
   await expect(page.getByText("Waiting")).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "Smoke" })).toBeVisible();
+  await expect(page.getByText("Check the lot card.")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Night" })).toContainText("Off duty");
 
   await page.getByRole("button", { name: "Request" }).click();
   await expect(page.getByRole("button", { name: "Hold" })).toBeVisible();
@@ -39,6 +41,7 @@ test("tv board shows the station lamp and the open ticket", async ({ page }) => 
   await page.goto("/tv");
 
   await expect(page.getByRole("heading", { name: "Floor" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "West floor" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Pack line" })).toBeVisible();
   await expect(page.getByText("Yellow")).toBeVisible();
   await expect(page.getByText("Missing piece")).toBeVisible();

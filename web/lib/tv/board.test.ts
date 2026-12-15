@@ -5,6 +5,7 @@ import {
   lampOf,
   lampWord,
   openForStation,
+  lineHeading,
   stationGroups,
   stationLamp,
   ticketsLamp,
@@ -99,6 +100,25 @@ describe("station groups", () => {
     expect(groups.map((group) => group.lineId)).toEqual(["west", ""]);
     expect(groups[0].stations.map((item) => item.id)).toEqual(["b", "c"]);
     expect(groups[1].stations.map((item) => item.id)).toEqual(["a"]);
+  });
+
+  test("uses line order and the line's name for the heading", () => {
+    const lines = [
+      { id: "l2", name: "Second", order: 2 },
+      { id: "l1", name: "First", order: 1 },
+    ];
+    const groups = stationGroups(
+      [
+        station({ id: "a", name: "A", lineId: "l2", order: 0 }),
+        station({ id: "b", name: "B", lineId: "l1", order: 0 }),
+        station({ id: "c", name: "C", lineId: "", order: 0 }),
+      ],
+      lines,
+    );
+    expect(groups.map((group) => group.lineId)).toEqual(["l1", "l2", ""]);
+    expect(lineHeading("l1", lines)).toBe("First");
+    expect(lineHeading("missing", lines)).toBe("missing");
+    expect(lineHeading("", lines)).toBe("");
   });
 });
 

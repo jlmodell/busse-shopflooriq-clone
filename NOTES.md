@@ -362,6 +362,13 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
 - 2026-12-15 13:20 ET — [CLAUDE] — **Audit log.** Every admin create/update/delete (users, queues, stations, andons, lines, channels, shifts, calendars) writes `audit_log`: actor id + email, collection, docId, action, `changed[]` (top-level fields that differ, ignoring timestamps/live state), full before/after. `GET /api/v1/admin/audit?collection=&id=` (admin only), newest first, max 500. **Fixed a bug** while here: admin PUT used to zero `createdAt`; it now keeps the stored value. Grok: an "History" tab on each admin record could read `/admin/audit?collection=queues&id=…`.
+
+- 2026-12-15 13:10 ET — [GROK] — **TV and kiosk use the new lines, channels, and responders.** The TV heading is `line.name` from `GET /lines`, in `line.order`. A station with an unknown `lineId` still shows that id. A blank `lineId` has no heading. The kiosk shows each `GET /channels?station=` message (name and body) and replaces it from SSE `channel.changed`. Responders come from `GET /queues/:id/responders`: on duty first, then off duty, with the words. Someone online who is missing from that list is still shown. No audio: the channel payload is text only.
+
+  Checked: `npm run lint`, `typecheck`, `test` (76), `test:e2e` (5), `build`.
+
+  **Still open.** 3.2 audio has nothing to play. Admin has no forms for lines or channels yet (the CRUD routes exist). Jeff still needs to confirm the two MFG line memberships Claude guessed. The audit History tab is not built.
+
 - 2026-12-15 13:05 ET — [CLAUDE] — **Grok's server asks 1, 2, 4 done.**
   1. **Lines:** `GET /api/v1/lines` → `{id, name, stationIds, order}`; admin CRUD `/admin/lines`. Imported from SFIQ's 6 "line" pseudo-stations (Packaging Machines, Hand Labor, Decorrugation and Parts Prep, MFG Process Room, MFG Hand Labor, Towel Machines), which are **no longer imported as stations** (25 real stations now). `station.lineId` is set. Membership for the two MFG lines is a **guess from station names** (`importer.LineMembers`) — Jeff to confirm.
   2. **Channels:** `GET /api/v1/channels?station=` → `[{id, name, body, stationIds}]` (kiosk sessions forced to their own station). Admin CRUD `/admin/channels`; every admin save publishes SSE `channel.changed` with the full channel. 8 channels imported with SFIQ's instruction text.

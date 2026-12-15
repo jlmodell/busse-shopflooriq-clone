@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import {
   errorMessage,
   listAndons,
+  listLines,
   listQueues,
   listStations,
   listTickets,
@@ -14,11 +15,12 @@ import {
   me,
   streamUrl,
 } from "@/lib/api/client";
-import { ApiError, type Andon, type Queue, type Station, type Ticket } from "@/lib/api/types";
+import { ApiError, type Andon, type Line, type Queue, type Station, type Ticket } from "@/lib/api/types";
 import { statusLabel, ticketAge } from "@/lib/kiosk/board";
 import {
   applyTvTicket,
   lampWord,
+  lineHeading,
   openForStation,
   stationGroups,
   stationLamp,
@@ -31,7 +33,7 @@ type View =
   | { kind: "signedOut" }
   | { kind: "kiosk" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; stations: Station[]; queues: Queue[]; tickets: Ticket[]; andons: Andon[] };
+  | { kind: "ready"; stations: Station[]; queues: Queue[]; tickets: Ticket[]; andons: Andon[]; lines: Line[] };
 
 type LinkState = "connecting" | "live" | "polling";
 
@@ -88,14 +90,15 @@ export function TvScreen() {
           }
           return;
         }
-        const [stations, queues, tickets, andons] = await Promise.all([
+        const [stations, queues, tickets, andons, lines] = await Promise.all([
           listStations(),
           listQueues(),
           listTickets({ status: "open" }),
           listAndons(),
+          listLines().catch(() => [] as Line[]),
         ]);
         if (!cancelled) {
-          setView({ kind: "ready", stations, queues, tickets, andons });
+          setView({ kind: "ready", stations, queues, tickets, andons, lines });
         }
       })
       .catch((err: unknown) => {
@@ -125,13 +128,13 @@ export function TvScreen() {
     setLink("connecting");
 
     const refresh = () => {
-      Promise.all([listTickets({ status: "open" }), listAndons(), listStations()])
-        .then(([tickets, andons, stations]) => {
+      Promise.all([listTickets({ status: "open" }), listAndons(), listStations(), listLines().catch(() => [] as Line[])])
+        .then(([tickets, andons, stations, lines]) => {
           if (closed) {
             return;
           }
           setView((current) =>
-            current.kind === "ready" ? { ...current, tickets, andons, stations } : current,
+            current.kind === "ready" ? { ...current, tickets, andons, stations, lines } : current,
           );
         })
         .catch(() => {
@@ -277,7 +280,7 @@ export function TvScreen() {
   }
 
   const queues = new Map(view.queues.map((queue) => [queue.id, queue.name]));
-  const groups = stationGroups(view.stations);
+  const groups = stationGroups(view.stations, view.lines);
   const linkWord = link === "live" ? "Live" : link === "polling" ? "Updating" : "Connecting";
 
   return (
@@ -296,7 +299,9 @@ export function TvScreen() {
       <main className="tv-grid">
         {groups.map((group) => (
           <section key={group.lineId || "stations"} className="tv-group">
-            {group.lineId ? <h2 className="tv-line">{group.lineId}</h2> : null}
+            {lineHeading(group.lineId, view.lines) ? (
+              <h2 className="tv-line">{lineHeading(group.lineId, view.lines)}</h2>
+            ) : null}
             <div className="tv-cards">
               {group.stations.map((station) => {
                 const lamp = stationLamp(station, view.andons, view.tickets);

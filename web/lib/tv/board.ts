@@ -66,19 +66,39 @@ export function stationLamp(
 
 export type StationGroup = { lineId: string; stations: Station[] };
 
-/** Stations in line, then floor order. An empty lineId is one unlabeled group. */
-export function stationGroups(stations: Station[]): StationGroup[] {
+export type FloorLine = { id: string; name: string; order: number };
+
+/** Heading for a group. A known line uses its name. An unknown id is shown as-is. */
+export function lineHeading(lineId: string, lines: FloorLine[]): string {
+  const id = lineId.trim();
+  if (id === "") {
+    return "";
+  }
+  return lines.find((line) => line.id === id)?.name.trim() || id;
+}
+
+/** Stations in line order, then floor order. An empty lineId is one unlabeled group. */
+export function stationGroups(stations: Station[], lines: FloorLine[] = []): StationGroup[] {
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  const rank = (lineId: string): number => {
+    const id = lineId.trim();
+    if (id === "") {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    const line = byId.get(id);
+    return line ? line.order : 1_000_000;
+  };
   const sorted = [...stations].sort((a, b) => {
     const left = a.lineId.trim();
     const right = b.lineId.trim();
+    const byRank = rank(left) - rank(right);
+    if (byRank !== 0) {
+      return byRank;
+    }
     if (left !== right) {
-      if (left === "") {
-        return 1;
-      }
-      if (right === "") {
-        return -1;
-      }
-      return left.localeCompare(right);
+      const leftName = byId.get(left)?.name ?? left;
+      const rightName = byId.get(right)?.name ?? right;
+      return leftName.localeCompare(rightName) || left.localeCompare(right);
     }
     return a.order - b.order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
   });

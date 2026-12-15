@@ -3,6 +3,9 @@ import type { Andon, Queue, Station, Ticket } from "@/lib/api/types";
 import {
   andonWord,
   andonsForStation,
+  applyChannel,
+  channelsForStation,
+  dutyRoster,
   applyAndonEvent,
   applyTicketEvent,
   cancelShown,
@@ -239,6 +242,36 @@ describe("station connections", () => {
       { id: "u2", name: "Bo", queueNames: ["Parts"] },
     ]);
     expect(JSON.stringify(people)).not.toContain("@");
+  });
+
+  test("lists assigned people who are off duty, and keeps an online id the list missed", () => {
+    expect(
+      dutyRoster(
+        [
+          { id: "u1", name: "Pat", online: true },
+          { id: "u2", name: "Quinn", online: false },
+        ],
+        ["u3"],
+        [{ id: "u3", name: "Riley" }],
+      ),
+    ).toEqual([
+      { id: "u1", name: "Pat", online: true },
+      { id: "u3", name: "Riley", online: true },
+      { id: "u2", name: "Quinn", online: false },
+    ]);
+  });
+
+  test("shows a channel for this station and replaces it from the stream", () => {
+    const first = channelsForStation(
+      [
+        { id: "c2", name: "Board", body: "Second", stationIds: ["st1"] },
+        { id: "c1", name: "Other", body: "Away", stationIds: ["other"] },
+      ],
+      "st1",
+    );
+    expect(first.map((channel) => channel.id)).toEqual(["c2"]);
+    const next = applyChannel(first, { id: "c2", name: "Board", body: "Updated", stationIds: ["st1"] });
+    expect(next[0]?.body).toBe("Updated");
   });
 
   test("an online id with no name stays On duty", () => {

@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   actOnTicket,
   createTicket,
   errorMessage,
   listAndons,
+  listChannels,
+  listQueueResponders,
   listQueues,
   listStations,
   listTickets,
@@ -17,18 +19,20 @@ import {
   streamUrl,
   type UserName,
 } from "@/lib/api/client";
-import { ApiError, type Andon, type Queue, type Station, type Ticket } from "@/lib/api/types";
+import { ApiError, type Andon, type Channel, type Queue, type Responder, type Station, type Ticket } from "@/lib/api/types";
 import {
   andonWord,
   andonsForStation,
   applyAndonEvent,
+  applyChannel,
   applyTicketEvent,
+  channelsForStation,
+  dutyRoster,
   cancelShown,
   floorError,
   openTicketsForQueue,
   queueBlocked,
   queuesForStation,
-  respondersOnline,
   sortOpen,
   statusLabel,
   ticketAge,
@@ -52,6 +56,8 @@ type View =
       tickets: Ticket[];
       andons: Andon[];
       names: UserName[];
+      channels: Channel[];
+      responders: Responder[];
     };
 
 type Link = "connecting" | "live" | "polling";
@@ -67,6 +73,19 @@ function isTicket(value: unknown): value is Ticket {
     typeof ticket.stationId === "string" &&
     typeof ticket.status === "string" &&
     typeof ticket.createdAt === "string"
+  );
+}
+
+function isChannel(value: unknown): value is Channel {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const channel = value as Record<string, unknown>;
+  return (
+    typeof channel.id === "string" &&
+    typeof channel.name === "string" &&
+    typeof channel.body === "string" &&
+    Array.isArray(channel.stationIds)
   );
 }
 
@@ -162,12 +181,13 @@ export function KioskScreen() {
           return;
         }
         const stationId = session.stationId;
-        const [stations, queues, tickets, andons, names] = await Promise.all([
+        const [stations, queues, tickets, andons, names, channels] = await Promise.all([
           listStations(),
           listQueues(),
           listTickets({ station: stationId, status: "open" }),
           listAndons(),
           listUserNames().catch(() => [] as UserName[]),
+          listChannels(stationId).catch(() => [] as Channel[]),
         ]);
         if (cancelled) {
           return;
@@ -180,6 +200,13 @@ export function KioskScreen() {
           });
           return;
         }
+        const responders = (
+          await Promise.all(
+            queuesForStation(station, queues).map((queue) =>
+              listQueueResponders(queue.id).catch(() => [] as Responder[]),
+            ),
+          )
+        ).flat();
         setView({
           kind: "ready",
           station,
@@ -187,6 +214,8 @@ export function KioskScreen() {
           tickets: sortOpen(tickets),
           andons,
           names,
+          channels,
+          responders,
         });
       })
       .catch((err: unknown) => {
@@ -208,6 +237,10 @@ export function KioskScreen() {
   }, [pair, reload]);
 
   const stationId = view.kind === "ready" ? view.station.id : null;
+  const stationRef = useRef<Station | null>(view.kind === "ready" ? view.station : null);
+  if (view.kind === "ready") {
+    stationRef.current = view.station;
+  }
 
   // Presence is not on the stream. Refresh who is on duty while the page is open.
   useEffect(() => {
@@ -215,9 +248,16 @@ export function KioskScreen() {
       return;
     }
     const id = window.setInterval(() => {
-      listQueues()
-        .then((queues) => {
-          setView((current) => (current.kind === "ready" ? { ...current, queues } : current));
+      Promise.all([listQueues(), listChannels(stationId).catch(() => [] as Channel[])])
+        .then(async ([queues, channels]) => {
+          const station = stationRef.current;
+          const mine = station ? queuesForStation(station, queues) : [];
+          const responders = (
+            await Promise.all(mine.map((queue) => listQueueResponders(queue.id).catch(() => [] as Responder[])))
+          ).flat();
+          setView((current) =>
+            current.kind === "ready" ? { ...current, queues, channels, responders } : current,
+          );
         })
         .catch(() => {
           // Keep the last list.
@@ -240,14 +280,23 @@ export function KioskScreen() {
         listTickets({ station: stationId, status: "open" }),
         listAndons(),
         listQueues(),
+        listChannels(stationId).catch(() => [] as Channel[]),
       ])
-        .then(([tickets, andons, queues]) => {
+        .then(async ([tickets, andons, queues, channels]) => {
+          if (closed) {
+            return;
+          }
+          const station = stationRef.current;
+          const mine = station ? queuesForStation(station, queues) : [];
+          const responders = (
+            await Promise.all(mine.map((queue) => listQueueResponders(queue.id).catch(() => [] as Responder[])))
+          ).flat();
           if (closed) {
             return;
           }
           setView((current) =>
             current.kind === "ready"
-              ? { ...current, tickets: sortOpen(tickets), andons, queues }
+              ? { ...current, tickets: sortOpen(tickets), andons, queues, channels, responders }
               : current,
           );
         })
@@ -302,6 +351,23 @@ export function KioskScreen() {
 
     source.addEventListener("ticket.created", onTicket("ticket.created"));
     source.addEventListener("ticket.updated", onTicket("ticket.updated"));
+    source.addEventListener("channel.changed", (ev) => {
+      opened = true;
+      setLink("live");
+      stopPoll();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String((ev as MessageEvent).data));
+      } catch {
+        return;
+      }
+      if (!isChannel(parsed)) {
+        return;
+      }
+      setView((current) =>
+        current.kind === "ready" ? { ...current, channels: applyChannel(current.channels, parsed) } : current,
+      );
+    });
     source.addEventListener("andon.changed", (ev) => {
       opened = true;
       setLink("live");
@@ -457,7 +523,12 @@ export function KioskScreen() {
 
   const callable = queuesForStation(view.station, view.queues);
   const linked = andonsForStation(view.station, view.andons);
-  const onDuty = respondersOnline(callable, view.names);
+  const onDuty = dutyRoster(
+    view.responders,
+    callable.flatMap((queue) => queue.onlineUserIds),
+    view.names,
+  );
+  const messages = channelsForStation(view.channels, view.station.id);
   const face = clockFace(now);
   const nameById = new Map(view.names.map((person) => [person.id, person.name.trim()]));
 
@@ -496,6 +567,12 @@ export function KioskScreen() {
             </p>
             <p className="kiosk-date">{face.date}</p>
           </div>
+          {messages.map((channel) => (
+            <article key={channel.id}>
+              <h2 className="text-3xl">{channel.name}</h2>
+              {channel.body.trim() ? <p className="text-2xl font-semibold">{channel.body}</p> : null}
+            </article>
+          ))}
           <h2 className="text-3xl">Andons</h2>
           {linked.length === 0 ? (
             <p className="kiosk-quiet">No andon is linked to this station.</p>
@@ -514,16 +591,16 @@ export function KioskScreen() {
               ))}
             </ul>
           )}
-          <h2 className="text-3xl">On duty</h2>
+          <h2 className="text-3xl">Responders</h2>
           {onDuty.length === 0 ? (
-            <p className="kiosk-quiet">Nobody is on duty.</p>
+            <p className="kiosk-quiet">Nobody is assigned.</p>
           ) : (
             <ul className="kiosk-stack">
               {onDuty.map((person) => (
                 <li key={person.id} className="text-2xl font-semibold">
                   {person.name}
                   <span className="mt-1 block text-xl font-medium text-ink-muted">
-                    {person.queueNames.join(", ")}
+                    {person.online ? "On duty" : "Off duty"}
                   </span>
                 </li>
               ))}

@@ -20,7 +20,7 @@ const stations = [
   {
     id: "st-pack",
     name: "Pack line",
-    lineId: "",
+    lineId: "ln-west",
     order: 1,
     queueIds: ["q-parts"],
     andonIds: ["a-parts"],
@@ -65,6 +65,31 @@ const andons = [
     createdAt: stamp,
     updatedAt: stamp,
   },
+];
+
+const lines = [
+  {
+    id: "ln-west",
+    name: "West floor",
+    stationIds: ["st-pack"],
+    order: 1,
+    createdAt: stamp,
+    updatedAt: stamp,
+  },
+];
+
+const channels = [
+  {
+    id: "ch-board",
+    name: "Board",
+    body: "Check the lot card.",
+    stationIds: ["st-pack"],
+  },
+];
+
+const responders = [
+  { id: "u-smoke", name: "Smoke", online: true },
+  { id: "u-night", name: "Night", online: false },
 ];
 
 const shifts = [
@@ -172,6 +197,18 @@ export async function installApi(page: Page, start: SessionMode): Promise<void> 
     }
     if (method === "GET" && path === "/api/v1/tickets") {
       await send(route, 200, tickets);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/lines") {
+      await send(route, 200, lines);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/channels") {
+      await send(route, 200, channels);
+      return;
+    }
+    if (method === "GET" && /^\/api\/v1\/queues\/[^/]+\/responders$/.test(path)) {
+      await send(route, 200, responders);
       return;
     }
     if (method === "GET" && path === "/api/v1/shifts") {
