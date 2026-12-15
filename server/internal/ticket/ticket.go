@@ -39,28 +39,34 @@ type QueueRules struct {
 }
 
 type Ticket struct {
-	ID         string
-	QueueID    string
-	StationID  string
-	Status     Status
-	Reason     string
-	Note       string
-	Result     string
-	AssigneeID string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Level      int // escalation level, 0 = none
+	ID         string    `json:"id" bson:"_id"`
+	QueueID    string    `json:"queueId" bson:"queueId"`
+	StationID  string    `json:"stationId" bson:"stationId"`
+	Status     Status    `json:"status" bson:"status"`
+	Reason     string    `json:"reason" bson:"reason"`
+	Note       string    `json:"note" bson:"note"`
+	Result     string    `json:"result" bson:"result"`
+	AssigneeID string    `json:"assigneeId" bson:"assigneeId"`
+	CreatedBy  string    `json:"createdBy" bson:"createdBy"`
+	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
+	AcceptedAt time.Time `json:"acceptedAt,omitzero" bson:"acceptedAt,omitempty"`
+	ClosedAt   time.Time `json:"closedAt,omitzero" bson:"closedAt,omitempty"`
+	Level      int       `json:"level" bson:"level"` // escalation level, 0 = none
 }
+
+// Open reports whether the ticket still needs work.
+func (t Ticket) Open() bool { return !t.Status.Terminal() }
 
 // Command is one requested transition.
 type Command struct {
-	Action    Action
-	ActorID   string
-	Result    string // Complete
-	Reason    string // Reject
-	ToQueueID string // Transfer
-	ToUserID  string // Transfer
-	At        time.Time
+	Action    Action    `json:"action"`
+	ActorID   string    `json:"-"` // set by the server from the session
+	Result    string    `json:"result,omitempty"`
+	Reason    string    `json:"reason,omitempty"`
+	ToQueueID string    `json:"toQueueId,omitempty"`
+	ToUserID  string    `json:"toUserId,omitempty"`
+	At        time.Time `json:"-"` // set by the server clock
 }
 
 var (
@@ -96,7 +102,7 @@ func Apply(t Ticket, q QueueRules, cmd Command) (Ticket, error) {
 	}
 	switch cmd.Action {
 	case Accept:
-		t.Status, t.AssigneeID = Accepted, cmd.ActorID
+		t.Status, t.AssigneeID, t.AcceptedAt = Accepted, cmd.ActorID, cmd.At
 	case Start:
 		t.Status = Started
 	case Complete:
@@ -118,13 +124,19 @@ func Apply(t Ticket, q QueueRules, cmd Command) (Ticket, error) {
 		if cmd.ToQueueID != "" {
 			t.QueueID = cmd.ToQueueID
 		}
-		t.Status, t.AssigneeID, t.Level = Waiting, cmd.ToUserID, 0
+		t.Status, t.AssigneeID, t.Level, t.AcceptedAt = Waiting, cmd.ToUserID, 0, time.Time{}
 		if cmd.ToUserID != "" {
-			t.Status = Accepted
+			t.Status, t.AcceptedAt = Accepted, cmd.At
 		}
 	case Pickup:
 		t.AssigneeID = cmd.ActorID
 	}
 	t.UpdatedAt = cmd.At
+	if t.Status.Terminal() {
+		t.ClosedAt = cmd.At
+	}
 	return t, nil
 }
+
+// GetID lets Ticket be stored by internal/store.
+func (t Ticket) GetID() string { return t.ID }

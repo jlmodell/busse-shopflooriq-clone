@@ -1,0 +1,16 @@
+package store
+
+import "github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
+
+type (
+	userT      = model.User
+	challengeT = model.Challenge
+	sessionT   = model.Session
+	pairingT   = model.Pairing
+	queueT     = model.Queue
+	stationT   = model.Station
+	andonT     = model.Andon
+	ticketT    = model.Ticket
+	eventT     = model.TicketEvent
+	notifT     = model.NotificationLog
+)

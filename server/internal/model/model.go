@@ -1,0 +1,175 @@
+// Package model holds the persisted document types. JSON tags match the web
+// client's types (web/lib/api/types.ts); BSON tags match the Mongo layout in
+// NOTES §2. Durations are stored as integer seconds.
+package model
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"time"
+
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
+)
+
+// NewID returns a random 24-hex-char id (same width as a Mongo ObjectID).
+func NewID() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+const (
+	RoleAdmin      = "admin"
+	RoleSupervisor = "supervisor"
+	RoleResponder  = "responder"
+)
+
+type User struct {
+	ID        string    `json:"id" bson:"_id"`
+	Email     string    `json:"email" bson:"email"`
+	Name      string    `json:"name" bson:"name"`
+	Roles     []string  `json:"roles" bson:"roles"`
+	Active    bool      `json:"active" bson:"active"`
+	QueueIDs  []string  `json:"queueIds" bson:"queueIds"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (u User) GetID() string { return u.ID }
+
+func (u User) Has(role string) bool {
+	for _, r := range u.Roles {
+		if r == role || r == RoleAdmin {
+			return true
+		}
+	}
+	return false
+}
+
+type Challenge struct {
+	ID        string    `json:"id" bson:"_id"` // = email
+	Email     string    `json:"email" bson:"email"`
+	CodeHash  string    `json:"-" bson:"codeHash"`
+	ExpiresAt time.Time `json:"expiresAt" bson:"expiresAt"`
+	Attempts  int       `json:"attempts" bson:"attempts"`
+	Used      bool      `json:"used" bson:"used"`
+	SentAt    time.Time `json:"sentAt" bson:"sentAt"`
+}
+
+func (c Challenge) GetID() string { return c.ID }
+
+// Session is a person login or a paired kiosk. ID is the SHA-256 of the token.
+type Session struct {
+	ID        string    `json:"-" bson:"_id"`
+	UserID    string    `json:"userId,omitempty" bson:"userId,omitempty"`
+	StationID string    `json:"stationId,omitempty" bson:"stationId,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt" bson:"expiresAt"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UserAgent string    `json:"userAgent" bson:"userAgent"`
+}
+
+func (s Session) GetID() string { return s.ID }
+
+// Pairing is a one-time code an admin creates to pair a tablet to a station.
+type Pairing struct {
+	ID        string    `json:"-" bson:"_id"` // SHA-256 of the code
+	StationID string    `json:"stationId" bson:"stationId"`
+	ExpiresAt time.Time `json:"expiresAt" bson:"expiresAt"`
+}
+
+func (p Pairing) GetID() string { return p.ID }
+
+type Queue struct {
+	ID                string              `json:"id" bson:"_id"`
+	Name              string              `json:"name" bson:"name"`
+	Notify            map[string][]string `json:"notify" bson:"notify"` // "1","2",... → emails
+	Reasons           []string            `json:"reasons" bson:"reasons"`
+	Results           []string            `json:"results" bson:"results"`
+	ReasonRequired    bool                `json:"reasonRequired" bson:"reasonRequired"`
+	ResultRequired    bool                `json:"resultRequired" bson:"resultRequired"`
+	MultipleAllowed   bool                `json:"multipleAllowed" bson:"multipleAllowed"`
+	CancelAllowed     bool                `json:"cancelAllowed" bson:"cancelAllowed"`
+	WaitingWarnAfter  int                 `json:"waitingWarnAfter" bson:"waitingWarnAfter"`   // seconds
+	AssignedWarnAfter int                 `json:"assignedWarnAfter" bson:"assignedWarnAfter"` // seconds
+	AutoEscalateAfter int                 `json:"autoEscalateAfter" bson:"autoEscalateAfter"` // seconds
+	DepthThreshold    int                 `json:"depthThreshold" bson:"depthThreshold"`
+	Escalation        []any               `json:"escalation" bson:"escalation"`
+	OnlineUserIDs     []string            `json:"onlineUserIds" bson:"onlineUserIds"`
+	SfiqID            string              `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt         time.Time           `json:"createdAt" bson:"createdAt"`
+	UpdatedAt         time.Time           `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (q Queue) GetID() string { return q.ID }
+
+func (q Queue) Rules() ticket.QueueRules {
+	return ticket.QueueRules{ReasonRequired: q.ReasonRequired, ResultRequired: q.ResultRequired, CancelAllowed: q.CancelAllowed}
+}
+
+type Station struct {
+	ID             string    `json:"id" bson:"_id"`
+	Name           string    `json:"name" bson:"name"`
+	LineID         string    `json:"lineId" bson:"lineId"`
+	Order          int       `json:"order" bson:"order"`
+	QueueIDs       []string  `json:"queueIds" bson:"queueIds"`
+	AndonIDs       []string  `json:"andonIds" bson:"andonIds"`
+	RequireConfirm bool      `json:"requireConfirm" bson:"requireConfirm"`
+	SfiqID         string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt      time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (s Station) GetID() string { return s.ID }
+
+// Andon states.
+const (
+	AndonGreen  = "green"  // nothing open
+	AndonYellow = "yellow" // open tickets, none overdue
+	AndonRed    = "red"    // something overdue / escalated
+	AndonOff    = "off"
+)
+
+type Andon struct {
+	ID          string    `json:"id" bson:"_id"`
+	Name        string    `json:"name" bson:"name"`
+	GoveeDevice string    `json:"goveeDevice" bson:"goveeDevice"`
+	GoveeModel  string    `json:"goveeModel" bson:"goveeModel"`
+	StationIDs  []string  `json:"stationIds" bson:"stationIds"` // light shows tickets raised at these stations
+	QueueIDs    []string  `json:"queueIds" bson:"queueIds"`     // ...and tickets waiting in these queues (responder-side lights)
+	State       string    `json:"state" bson:"state"`
+	LastSentAt  time.Time `json:"lastSentAt,omitzero" bson:"lastSentAt,omitempty"`
+	SfiqID      string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt   time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (a Andon) GetID() string { return a.ID }
+
+type Ticket = ticket.Ticket
+
+// TicketEvent is append-only; Metabase reads it.
+type TicketEvent struct {
+	ID       string         `json:"id" bson:"_id"`
+	TicketID string         `json:"ticketId" bson:"ticketId"`
+	QueueID  string         `json:"queueId" bson:"queueId"`
+	Action   string         `json:"action" bson:"action"`
+	ActorID  string         `json:"actorId" bson:"actorId"`
+	From     string         `json:"from" bson:"from"`
+	To       string         `json:"to" bson:"to"`
+	At       time.Time      `json:"at" bson:"at"`
+	Payload  map[string]any `json:"payload,omitempty" bson:"payload,omitempty"`
+}
+
+func (e TicketEvent) GetID() string { return e.ID }
+
+type NotificationLog struct {
+	ID       string    `json:"id" bson:"_id"`
+	TicketID string    `json:"ticketId" bson:"ticketId"`
+	Level    int       `json:"level" bson:"level"`
+	To       []string  `json:"to" bson:"to"`
+	Subject  string    `json:"subject" bson:"subject"`
+	Error    string    `json:"error,omitempty" bson:"error,omitempty"`
+	At       time.Time `json:"at" bson:"at"`
+}
+
+func (n NotificationLog) GetID() string { return n.ID }
