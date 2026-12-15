@@ -62,6 +62,9 @@ type App struct {
 	lightMu  sync.Mutex
 	lightCur map[string]string // andon id -> last state pushed to lights
 
+	// deliverSleep overrides notify.Deliver's backoff (tests pass a no-op).
+	deliverSleep func(context.Context, time.Duration) error
+
 	healthMu sync.Mutex
 	lastTick time.Time
 	tickErr  string
@@ -91,6 +94,7 @@ var (
 	ErrInvalid      = errors.New("invalid request")
 	ErrDuplicate    = errors.New("an open ticket already exists for this station and queue")
 	ErrSlowDown     = errors.New("code recently sent; wait before requesting another")
+	ErrMailDown     = errors.New("email is unavailable right now; ask a supervisor or IT for a sign-in code")
 )
 
 func (a *App) now() time.Time { return a.Now().UTC() }
@@ -135,14 +139,35 @@ func (a *App) RequestCode(ctx context.Context, rawEmail string) error {
 		Text:    fmt.Sprintf("Your sign-in code is %s\n\nIt expires in %d minutes. If you didn't ask for it, ignore this email.\n\n%s", code, int(auth.CodeTTL.Minutes()), a.Cfg.PublicURL),
 	})
 	if err != nil {
-		slog.Error("login code email failed", "email", email, "err", err)
+		// Break-glass (Jeff, 2026-12-15): during an internet outage the code is
+		// still valid; IT can read it from the server console, or an admin can
+		// issue one from Admin. The code itself is only written to the local log.
+		slog.Warn("EMAIL DOWN - break-glass sign-in code (valid 10 min)", "email", email, "code", code, "err", err)
 		if a.Ops != nil {
 			_, _ = a.Ops.Alert(ctx, "smtp", "login email failed: "+err.Error())
 		}
-		return err
+		return ErrMailDown
 	}
 	slog.Info("login code sent", "email", email)
 	return nil
+}
+
+// IssueCode (admin break-glass) creates a sign-in code for a user and returns
+// it instead of emailing it.
+func (a *App) IssueCode(ctx context.Context, userID string) (string, time.Time, error) {
+	u, err := a.Store.Users.Get(ctx, userID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if !u.Active {
+		return "", time.Time{}, fmt.Errorf("%w: user is inactive", ErrInvalid)
+	}
+	code, ch, err := auth.NewCode(u.Email, a.now())
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	err = a.Store.Challenges.Put(ctx, model.Challenge{ID: u.Email, Email: u.Email, CodeHash: ch.CodeHash, ExpiresAt: ch.ExpiresAt, SentAt: a.now()})
+	return code, ch.ExpiresAt, err
 }
 
 // userForLogin finds the user, creating admins/auto users when allowed.
@@ -412,15 +437,70 @@ func (a *App) notify(ctx context.Context, t model.Ticket, q model.Queue, st mode
 	if !ok {
 		return
 	}
-	err := notify.Deliver(ctx, a.Mail.Send, msg, notify.Attempts, nil)
+	err := notify.Deliver(ctx, a.Mail.Send, msg, notify.Attempts, a.deliverSleep)
 	logEntry := model.NotificationLog{ID: model.NewID(), TicketID: t.ID, Level: level, To: msg.To, Subject: msg.Subject, At: a.now()}
 	if err != nil {
-		logEntry.Error = err.Error()
+		logEntry.Error = err.Error() + " (queued in outbox)"
+		// Keep it: the scheduler retries until the internet is back (Jeff: push
+		// everything once restored), and marks it as delayed.
+		_ = a.Store.Outbox.Put(ctx, model.OutboxMessage{ID: model.NewID(), Kind: "alert", TicketID: t.ID, Level: level,
+			To: msg.To, Subject: msg.Subject, Text: msg.Text, HTML: msg.HTML, CreatedAt: a.now(), Attempts: notify.Attempts, LastTry: a.now(), LastError: err.Error()})
 		if a.Ops != nil {
-			_, _ = a.Ops.Alert(ctx, "smtp", "alert email failed: "+err.Error())
+			_, _ = a.Ops.Alert(ctx, "smtp", "alert email failed, queued for retry: "+err.Error())
 		}
 	}
 	_ = a.Store.Notifications.Put(ctx, logEntry)
+}
+
+// OutboxRetryEvery is the minimum gap between retries of a queued email.
+const OutboxRetryEvery = time.Minute
+
+// FlushOutbox retries queued emails oldest first. It stops at the first
+// failure (the internet is probably still down) to avoid hammering SMTP.
+func (a *App) FlushOutbox(ctx context.Context) (sent int, err error) {
+	pending, err := a.Store.Outbox.Find(ctx, store.Filter{"sent": {false}})
+	if err != nil {
+		return 0, err
+	}
+	slices.SortFunc(pending, func(x, y model.OutboxMessage) int { return x.CreatedAt.Compare(y.CreatedAt) })
+	for _, m := range pending {
+		if a.now().Sub(m.LastTry) < OutboxRetryEvery {
+			continue
+		}
+		msg := mail.Message{To: m.To, Subject: m.Subject, Text: m.Text, HTML: m.HTML}
+		if late := a.now().Sub(m.CreatedAt); late > 2*time.Minute {
+			when := m.CreatedAt.In(a.loc()).Format("Jan 2 3:04 PM")
+			msg.Subject = "[Delayed — raised " + when + "] " + m.Subject
+			note := "This alert was delayed by a network outage. It was raised " + when + "; check the board for current status.\n\n"
+			msg.Text = note + m.Text
+			if m.HTML != "" {
+				msg.HTML = "<p><b>" + note + "</b></p>" + m.HTML
+			}
+		}
+		m.Attempts++
+		m.LastTry = a.now()
+		if serr := a.Mail.Send(ctx, msg); serr != nil {
+			m.LastError = serr.Error()
+			_ = a.Store.Outbox.Put(ctx, m)
+			return sent, nil
+		}
+		m.Sent, m.SentAt, m.LastError = true, a.now(), ""
+		if err := a.Store.Outbox.Put(ctx, m); err != nil {
+			return sent, err
+		}
+		sent++
+	}
+	if sent > 0 {
+		slog.Info("outbox flushed", "sent", sent)
+	}
+	return sent, nil
+}
+
+func (a *App) loc() *time.Location {
+	if a.Cfg.Loc != nil {
+		return a.Cfg.Loc
+	}
+	return time.UTC
 }
 
 // ---------- scheduler ----------
@@ -457,6 +537,9 @@ func (a *App) Tick(ctx context.Context) error {
 		}
 	}
 	a.RefreshAndons(ctx)
+	if _, err := a.FlushOutbox(ctx); err != nil {
+		slog.Error("outbox", "err", err)
+	}
 	return nil
 }
 

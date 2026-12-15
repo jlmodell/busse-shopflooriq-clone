@@ -20,4 +20,5 @@ type (
 	lineT      = model.Line
 	chanT      = model.Channel
 	auditT     = model.AuditEntry
+	outboxT    = model.OutboxMessage
 )

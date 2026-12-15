@@ -77,6 +77,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Post("/stations/:id/pair", s.pair)
 	admin.Post("/andons/:id/test", s.testAndon)
 	admin.Get("/admin/audit", s.listAudit)
+	admin.Post("/admin/users/:id/login-code", s.issueCode)
 	adminCRUD(admin, "users", func(st *store.Store) store.Repo[model.User] { return st.Users }, s, func(u *model.User) { u.Email = strings.ToLower(strings.TrimSpace(u.Email)) })
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
 	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
@@ -168,6 +169,8 @@ func errorHandler(c fiber.Ctx, err error) error {
 		status, code = 401, "mismatch"
 	case errors.Is(err, auth.ErrTooMany):
 		status, code = 429, "too_many"
+	case errors.Is(err, app.ErrMailDown):
+		status, code = 503, "email_unavailable"
 	case errors.Is(err, app.ErrSlowDown):
 		status, code = 429, "slow_down"
 	case errors.Is(err, app.ErrUnauthorized):
@@ -198,7 +201,7 @@ func errorHandler(c fiber.Ctx, err error) error {
 		status, code = 400, "invalid"
 	}
 	msg := err.Error()
-	if status >= 500 {
+	if status >= 500 && code != "email_unavailable" {
 		slog.Error("request failed", "method", c.Method(), "path", c.Path(), "err", err)
 		msg = "internal error"
 	} else {
@@ -467,6 +470,17 @@ func (s *Server) pair(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{"code": code, "expiresAt": exp, "url": s.App.Cfg.PublicURL + "/kiosk?pair=" + code})
+}
+
+// issueCode is break-glass sign-in for internet outages: an admin reads the
+// code to the person. Audited.
+func (s *Server) issueCode(c fiber.Ctx) error {
+	code, exp, err := s.App.IssueCode(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	s.audit(c, "users", c.Params("id"), "issue_login_code", nil, nil)
+	return c.JSON(fiber.Map{"code": code, "expiresAt": exp})
 }
 
 func (s *Server) testAndon(c fiber.Ctx) error {

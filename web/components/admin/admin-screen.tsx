@@ -13,6 +13,7 @@ import {
   listQueues,
   listShifts,
   listStations,
+  issueLoginCode,
   me,
   pairStation,
   testAndon,
@@ -45,6 +46,8 @@ export function AdminScreen() {
   const [stationId, setStationId] = useState("");
   const [pairing, setPairing] = useState<(Pairing & { station: string }) | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [codeUser, setCodeUser] = useState("");
+  const [issued, setIssued] = useState<{ name: string; code: string; expiresAt: string } | null>(null);
 
   const load = async () => {
     const [stations, andons, queues, users, shifts, calendars, lines, channels] = await Promise.all([
@@ -130,6 +133,48 @@ export function AdminScreen() {
     <Frame>
       <h1 className="text-2xl font-medium">Admin</h1>
       {msg && <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">{msg}</p>}
+
+      <section className="flex flex-col gap-3 rounded-lg border p-4">
+        <h2 className="text-lg font-medium">Sign-in code (email down)</h2>
+        <p className="text-sm text-muted-foreground">
+          During an internet outage sign-in emails can&apos;t go out. Pick the person, read them the code; they enter it on the sign-in page (&quot;I have a code&quot;). Valid 10 minutes, one use. Every code issued is recorded in the audit log.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Person"
+            className="h-9 min-w-64 rounded-lg border border-input bg-background px-2 text-sm"
+            value={codeUser}
+            onChange={(e) => setCodeUser(e.target.value)}
+          >
+            <option value="">Choose a person…</option>
+            {data.users
+              .filter((u) => u.active)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.email})
+                </option>
+              ))}
+          </select>
+          <Button
+            disabled={!codeUser}
+            onClick={() => {
+              setMsg(null);
+              issueLoginCode(codeUser)
+                .then((r) => setIssued({ name: data.users.find((u) => u.id === codeUser)?.name ?? "", ...r }))
+                .catch((err) => setMsg(errorMessage(err, "Could not issue a code.")));
+            }}
+          >
+            Issue code
+          </Button>
+        </div>
+        {issued && (
+          <div className="rounded-lg bg-muted p-4">
+            <p className="text-sm text-muted-foreground">Sign-in code for {issued.name}</p>
+            <p className="font-mono text-4xl tracking-widest">{issued.code}</p>
+            <p className="text-xs text-muted-foreground">Expires {new Date(issued.expiresAt).toLocaleTimeString()}</p>
+          </div>
+        )}
+      </section>
 
       <section className="flex flex-col gap-3 rounded-lg border p-4">
         <h2 className="text-lg font-medium">Pair a station tablet</h2>

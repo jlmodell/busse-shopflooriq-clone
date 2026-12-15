@@ -45,6 +45,7 @@ type Store struct {
 	Lines         Repo[model.Line]
 	Channels      Repo[model.Channel]
 	Audit         Repo[model.AuditEntry]
+	Outbox        Repo[model.OutboxMessage]
 	Close         func(context.Context) error
 }
 

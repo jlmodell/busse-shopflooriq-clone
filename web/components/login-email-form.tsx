@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage, requestCode } from "@/lib/api/client";
+import { ApiError, errorMessage, requestCode } from "@/lib/api/client";
 import { normalizeEmail } from "@/lib/auth/email";
 import { saveLoginEmail } from "@/lib/login-email";
 
@@ -15,6 +15,7 @@ export function LoginEmailForm() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [mailDown, setMailDown] = useState(false);
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -31,6 +32,12 @@ export function LoginEmailForm() {
       saveLoginEmail(normalized.email);
       router.push("/login/code");
     } catch (err) {
+      // Email outage (503 email_unavailable): the code still exists; IT or an
+      // admin can read it out. Keep the email and offer the code screen.
+      if (err instanceof ApiError && err.code === "email_unavailable") {
+        saveLoginEmail(normalized.email);
+        setMailDown(true);
+      }
       setError(errorMessage(err, "Could not send a code."));
       setPending(false);
     }
@@ -57,6 +64,14 @@ export function LoginEmailForm() {
       {error ? (
         <p role="alert" className="alert-bad text-base font-semibold">
           {error}
+          {mailDown ? (
+            <>
+              {" "}
+              <a className="underline" href="/login/code">
+                I have a code
+              </a>
+            </>
+          ) : null}
         </p>
       ) : null}
       <Button type="submit" className="h-12 text-base" disabled={pending}>

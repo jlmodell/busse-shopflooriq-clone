@@ -304,3 +304,24 @@ type AuditEntry struct {
 }
 
 func (a AuditEntry) GetID() string { return a.ID }
+
+// OutboxMessage is an email that couldn't be sent (e.g. internet outage).
+// The scheduler retries it; when finally sent late, it's marked as delayed.
+type OutboxMessage struct {
+	ID        string    `json:"id" bson:"_id"`
+	Kind      string    `json:"kind" bson:"kind"` // "alert"
+	TicketID  string    `json:"ticketId,omitempty" bson:"ticketId,omitempty"`
+	Level     int       `json:"level" bson:"level"`
+	To        []string  `json:"to" bson:"to"`
+	Subject   string    `json:"subject" bson:"subject"`
+	Text      string    `json:"text" bson:"text"`
+	HTML      string    `json:"html,omitempty" bson:"html,omitempty"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	Attempts  int       `json:"attempts" bson:"attempts"`
+	LastTry   time.Time `json:"lastTry" bson:"lastTry"`
+	LastError string    `json:"lastError" bson:"lastError"`
+	Sent      bool      `json:"sent" bson:"sent"`
+	SentAt    time.Time `json:"sentAt,omitzero" bson:"sentAt,omitempty"`
+}
+
+func (o OutboxMessage) GetID() string { return o.ID }

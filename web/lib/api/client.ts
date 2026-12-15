@@ -400,3 +400,11 @@ export function startRun(body: { timerId: string; stationId: string; lot: string
 export function actOnRun(id: string, command: TimerRunCommand): Promise<TimerRun> {
   return request<TimerRun>(`/timer-runs/${encodeURIComponent(id)}/actions`, { method: "POST", body: command, expect: 200 });
 }
+
+/** POST /admin/users/:id/login-code — break-glass sign-in code when email is down (admin only, audited). */
+export function issueLoginCode(userId: string): Promise<{ code: string; expiresAt: string }> {
+  return request<{ code: string; expiresAt: string }>(`/admin/users/${encodeURIComponent(userId)}/login-code`, {
+    method: "POST",
+    expect: 200,
+  });
+}

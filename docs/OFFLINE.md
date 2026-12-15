@@ -8,9 +8,9 @@ Goal (Jeff, 2026-12-15): the floor keeps working if the internet is down. Everyt
 | Tickets, escalation, timers, reporting data | No (local MongoDB) | Works | ✅ |
 | Fonts / page assets | Only at **build** time | Works (self-hosted after build) | ✅ |
 | Already-signed-in people (30-day sessions) and paired station PCs (1 year) | No | Works | ✅ |
-| **New sign-ins** (6-digit code by email via SMTP2GO) | **Yes** | Can't get a code | ⚠️ see below |
-| **Alert emails** to hunt groups (SMTP2GO) | **Yes** | Not delivered; logged as failed | ⚠️ needs outbox (task 3.9) |
-| **Govee lights** (cloud API) | **Yes** | Lights stop changing; screens still show the virtual andon | ⚠️ needs LAN control (task 3.5) |
+| **New sign-ins** (6-digit code by email via SMTP2GO) | **Yes** | Break-glass: admin issues a code in Admin, or IT reads it from the server log | ✅ |
+| **Alert emails** to hunt groups (SMTP2GO) | **Yes** | Queued in the outbox; all sent when the internet returns, marked "[Delayed]" | ✅ |
+| **Govee lights** (cloud API) | **Yes** | Lights freeze; screens show the virtual andon; lights catch up automatically when back online | ⚠️ LAN control (3.5) pending Jeff's check |
 | IT alerts (Discord webhook) | Yes | Not delivered | acceptable — logged on the VM |
 
 ## Plan
