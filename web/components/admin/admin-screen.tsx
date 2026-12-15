@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
+import { RecordEditor } from "@/components/admin/record-editor";
 import {
+  adminList,
   errorMessage,
   listAndons,
   listQueues,
@@ -14,7 +16,7 @@ import {
   testAndon,
   type Pairing,
 } from "@/lib/api/client";
-import { ApiError, type Andon, type Queue, type Station } from "@/lib/api/types";
+import { ApiError, type Andon, type Queue, type Station, type User } from "@/lib/api/types";
 
 const DOT: Record<string, string> = {
   green: "bg-saved",
@@ -23,7 +25,7 @@ const DOT: Record<string, string> = {
   off: "bg-sand",
 };
 
-type Loaded = { stations: Station[]; andons: Andon[]; queues: Queue[] };
+type Loaded = { stations: Station[]; andons: Andon[]; queues: Queue[]; users: User[] };
 
 export function AdminScreen() {
   const [data, setData] = useState<Loaded | null>(null);
@@ -34,11 +36,17 @@ export function AdminScreen() {
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = async () => {
-    const [stations, andons, queues] = await Promise.all([listStations(), listAndons(), listQueues()]);
+    const [stations, andons, queues, users] = await Promise.all([
+      listStations(),
+      listAndons(),
+      listQueues(),
+      adminList<User>("users"),
+    ]);
     setData({
       stations: [...stations].sort((a, b) => a.name.localeCompare(b.name)),
       andons: [...andons].sort((a, b) => a.name.localeCompare(b.name)),
       queues,
+      users: [...users].sort((a, b) => a.name.localeCompare(b.name)),
     });
   };
 
@@ -161,6 +169,14 @@ export function AdminScreen() {
           ))}
         </ul>
       </section>
+
+      <RecordEditor
+        users={data.users}
+        queues={data.queues}
+        stations={data.stations}
+        andons={data.andons}
+        onSaved={load}
+      />
     </Frame>
   );
 }

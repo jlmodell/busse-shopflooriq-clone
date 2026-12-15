@@ -1,0 +1,505 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { adminDelete, adminSave, errorMessage } from "@/lib/api/client";
+import { lines, seconds, toggleId, unlines } from "@/lib/admin/forms";
+import type { Andon, Queue, Station, User } from "@/lib/api/types";
+
+type Kind = "users" | "queues" | "stations" | "andons";
+
+type UserDraft = {
+  kind: "users";
+  id: string;
+  email: string;
+  name: string;
+  active: boolean;
+  roles: string[];
+  queueIds: string[];
+  createdAt: string;
+  sfiqId: string;
+};
+
+type QueueDraft = {
+  kind: "queues";
+  id: string;
+  name: string;
+  reasons: string;
+  results: string;
+  reasonRequired: boolean;
+  resultRequired: boolean;
+  multipleAllowed: boolean;
+  cancelAllowed: boolean;
+  waitingWarnAfter: string;
+  assignedWarnAfter: string;
+  autoEscalateAfter: string;
+  depthThreshold: string;
+  notify0: string;
+  notify1: string;
+  notify2: string;
+  onlineUserIds: string[];
+  escalation: unknown[];
+  createdAt: string;
+  sfiqId: string;
+};
+
+type StationDraft = {
+  kind: "stations";
+  id: string;
+  name: string;
+  lineId: string;
+  order: string;
+  requireConfirm: boolean;
+  queueIds: string[];
+  andonIds: string[];
+  createdAt: string;
+  sfiqId: string;
+};
+
+type AndonDraft = {
+  kind: "andons";
+  id: string;
+  name: string;
+  goveeDevice: string;
+  goveeModel: string;
+  stationIds: string[];
+  queueIds: string[];
+  state: string;
+  lastSentAt: string;
+  createdAt: string;
+  sfiqId: string;
+};
+
+type Draft = UserDraft | QueueDraft | StationDraft | AndonDraft;
+
+const ROLES = ["admin", "supervisor", "responder"] as const;
+
+function blank(kind: Kind): Draft {
+  if (kind === "users") {
+    return { kind, id: "", email: "", name: "", active: true, roles: ["responder"], queueIds: [], createdAt: "", sfiqId: "" };
+  }
+  if (kind === "queues") {
+    return {
+      kind, id: "", name: "", reasons: "", results: "",
+      reasonRequired: false, resultRequired: false, multipleAllowed: true, cancelAllowed: true,
+      waitingWarnAfter: "0", assignedWarnAfter: "0", autoEscalateAfter: "0", depthThreshold: "0",
+      notify0: "", notify1: "", notify2: "", onlineUserIds: [], escalation: [], createdAt: "", sfiqId: "",
+    };
+  }
+  if (kind === "stations") {
+    return { kind, id: "", name: "", lineId: "", order: "0", requireConfirm: false, queueIds: [], andonIds: [], createdAt: "", sfiqId: "" };
+  }
+  return { kind, id: "", name: "", goveeDevice: "", goveeModel: "", stationIds: [], queueIds: [], state: "green", lastSentAt: "", createdAt: "", sfiqId: "" };
+}
+
+function fromUser(user: User): UserDraft {
+  return {
+    kind: "users", id: user.id, email: user.email, name: user.name, active: user.active,
+    roles: user.roles, queueIds: user.queueIds ?? [], createdAt: user.createdAt ?? "", sfiqId: user.sfiqId ?? "",
+  };
+}
+
+function fromQueue(queue: Queue): QueueDraft {
+  return {
+    kind: "queues", id: queue.id, name: queue.name,
+    reasons: unlines(queue.reasons), results: unlines(queue.results),
+    reasonRequired: queue.reasonRequired, resultRequired: queue.resultRequired,
+    multipleAllowed: queue.multipleAllowed, cancelAllowed: queue.cancelAllowed,
+    waitingWarnAfter: String(queue.waitingWarnAfter), assignedWarnAfter: String(queue.assignedWarnAfter),
+    autoEscalateAfter: String(queue.autoEscalateAfter), depthThreshold: String(queue.depthThreshold),
+    notify0: unlines(queue.notify?.["0"]), notify1: unlines(queue.notify?.["1"]), notify2: unlines(queue.notify?.["2"]),
+    onlineUserIds: queue.onlineUserIds ?? [], escalation: queue.escalation ?? [],
+    createdAt: queue.createdAt, sfiqId: queue.sfiqId ?? "",
+  };
+}
+
+function fromStation(station: Station): StationDraft {
+  return {
+    kind: "stations", id: station.id, name: station.name, lineId: station.lineId, order: String(station.order),
+    requireConfirm: station.requireConfirm, queueIds: station.queueIds ?? [], andonIds: station.andonIds ?? [],
+    createdAt: station.createdAt, sfiqId: station.sfiqId ?? "",
+  };
+}
+
+function fromAndon(andon: Andon): AndonDraft {
+  return {
+    kind: "andons", id: andon.id, name: andon.name, goveeDevice: andon.goveeDevice, goveeModel: andon.goveeModel,
+    stationIds: andon.stationIds ?? [], queueIds: andon.queueIds ?? [], state: andon.state || "green",
+    lastSentAt: andon.lastSentAt ?? "", createdAt: andon.createdAt, sfiqId: andon.sfiqId ?? "",
+  };
+}
+
+function bodyOf(draft: Draft): unknown {
+  const sfiqId = draft.sfiqId || undefined;
+  const createdAt = draft.createdAt || undefined;
+  if (draft.kind === "users") {
+    return {
+      id: draft.id, email: draft.email.trim().toLowerCase(), name: draft.name.trim(),
+      roles: draft.roles, active: draft.active, queueIds: draft.queueIds, sfiqId, createdAt,
+    };
+  }
+  if (draft.kind === "queues") {
+    return {
+      id: draft.id, name: draft.name.trim(), reasons: lines(draft.reasons), results: lines(draft.results),
+      reasonRequired: draft.reasonRequired, resultRequired: draft.resultRequired,
+      multipleAllowed: draft.multipleAllowed, cancelAllowed: draft.cancelAllowed,
+      waitingWarnAfter: seconds(draft.waitingWarnAfter), assignedWarnAfter: seconds(draft.assignedWarnAfter),
+      autoEscalateAfter: seconds(draft.autoEscalateAfter), depthThreshold: seconds(draft.depthThreshold),
+      notify: { "0": lines(draft.notify0), "1": lines(draft.notify1), "2": lines(draft.notify2) },
+      escalation: draft.escalation, onlineUserIds: draft.onlineUserIds, sfiqId, createdAt,
+    };
+  }
+  if (draft.kind === "stations") {
+    return {
+      id: draft.id, name: draft.name.trim(), lineId: draft.lineId.trim(), order: seconds(draft.order),
+      requireConfirm: draft.requireConfirm, queueIds: draft.queueIds, andonIds: draft.andonIds, sfiqId, createdAt,
+    };
+  }
+  return {
+    id: draft.id, name: draft.name.trim(), goveeDevice: draft.goveeDevice.trim(), goveeModel: draft.goveeModel.trim(),
+    stationIds: draft.stationIds, queueIds: draft.queueIds, state: draft.state || "green",
+    lastSentAt: draft.lastSentAt || undefined, sfiqId, createdAt,
+  };
+}
+
+function problem(draft: Draft): string | null {
+  if (draft.kind === "users" && !draft.email.trim().includes("@")) {
+    return "Email is required.";
+  }
+  if (draft.kind !== "users" && draft.name.trim() === "") {
+    return "Name is required.";
+  }
+  return null;
+}
+
+export function RecordEditor({
+  users,
+  queues,
+  stations,
+  andons,
+  onSaved,
+}: {
+  users: User[];
+  queues: Queue[];
+  stations: Station[];
+  andons: Andon[];
+  onSaved: () => Promise<void>;
+}) {
+  const [kind, setKind] = useState<Kind>("queues");
+  const [draft, setDraft] = useState<Draft>(blank("queues"));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function pick(next: Kind) {
+    setKind(next);
+    setDraft(blank(next));
+    setError(null);
+  }
+
+  async function save() {
+    const message = problem(draft);
+    if (message) {
+      setError(message);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await adminSave(draft.kind, draft.id, bodyOf(draft));
+      await onSaved();
+      setDraft(blank(draft.kind));
+    } catch (err) {
+      setError(errorMessage(err, "Could not save."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (draft.id === "" || busy) {
+      return;
+    }
+    if (!window.confirm(`Delete ${draft.kind === "users" ? draft.email : draft.name}?`)) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await adminDelete(draft.kind, draft.id);
+      await onSaved();
+      setDraft(blank(draft.kind));
+    } catch (err) {
+      setError(errorMessage(err, "Could not delete."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const records =
+    kind === "users"
+      ? users.map((item) => ({ id: item.id, label: item.name || item.email, open: () => setDraft(fromUser(item)) }))
+      : kind === "queues"
+        ? queues.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromQueue(item)) }))
+        : kind === "stations"
+          ? stations.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromStation(item)) }))
+          : andons.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromAndon(item)) }));
+
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4">
+      <h2 className="text-3xl">Records</h2>
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Record type">
+        {(["queues", "stations", "andons", "users"] as const).map((item) => (
+          <button
+            key={item}
+            type="button"
+            role="tab"
+            aria-selected={kind === item}
+            onClick={() => pick(item)}
+            className={kind === item ? "kiosk-chip" : "kiosk-secondary"}
+            style={kind === item ? { minHeight: 44 } : { minHeight: 44 }}
+          >
+            {item[0].toUpperCase() + item.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => { setDraft(blank(kind)); setError(null); }}>
+          New
+        </Button>
+        {records.map((record) => (
+          <Button
+            key={record.id}
+            type="button"
+            variant={draft.id === record.id ? "default" : "secondary"}
+            onClick={() => { record.open(); setError(null); }}
+          >
+            {record.label}
+          </Button>
+        ))}
+      </div>
+
+      <form
+        className="flex max-w-xl flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        {draft.kind === "users" ? (
+          <UserFields draft={draft} queues={queues} onChange={setDraft} />
+        ) : null}
+        {draft.kind === "queues" ? <QueueFields draft={draft} onChange={setDraft} /> : null}
+        {draft.kind === "stations" ? (
+          <StationFields draft={draft} queues={queues} andons={andons} onChange={setDraft} />
+        ) : null}
+        {draft.kind === "andons" ? (
+          <AndonFields draft={draft} queues={queues} stations={stations} onChange={setDraft} />
+        ) : null}
+        {error ? (
+          <p role="alert" className="alert-bad text-base font-semibold">{error}</p>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={busy}>{busy ? "Saving…" : draft.id ? "Save" : "Create"}</Button>
+          {draft.id ? (
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>
+              Delete
+            </Button>
+          ) : null}
+        </div>
+      </form>
+      <p className="text-base text-ink-muted">
+        Shifts are not on the server yet. Queue timers here are the warning and escalation seconds, not the job stopwatches.
+      </p>
+    </section>
+  );
+}
+
+function UserFields({ draft, queues, onChange }: { draft: UserDraft; queues: Queue[]; onChange: (draft: UserDraft) => void }) {
+  return (
+    <>
+      <Field label="Email">
+        <Input value={draft.email} onChange={(event) => onChange({ ...draft, email: event.target.value })} autoComplete="off" />
+      </Field>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Check label="Active" checked={draft.active} onChange={(active) => onChange({ ...draft, active })} />
+      <Checks
+        legend="Roles"
+        options={ROLES.map((role) => ({ id: role, name: role }))}
+        selected={draft.roles}
+        onToggle={(id) => onChange({ ...draft, roles: toggleId(draft.roles, id) })}
+      />
+      <Checks
+        legend="Queues"
+        options={queues.map((queue) => ({ id: queue.id, name: queue.name }))}
+        selected={draft.queueIds}
+        onToggle={(id) => onChange({ ...draft, queueIds: toggleId(draft.queueIds, id) })}
+      />
+    </>
+  );
+}
+
+function QueueFields({ draft, onChange }: { draft: QueueDraft; onChange: (draft: QueueDraft) => void }) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Reasons, one per line">
+        <Area value={draft.reasons} onChange={(reasons) => onChange({ ...draft, reasons })} />
+      </Field>
+      <Field label="Results, one per line">
+        <Area value={draft.results} onChange={(results) => onChange({ ...draft, results })} />
+      </Field>
+      <Check label="Reason required" checked={draft.reasonRequired} onChange={(reasonRequired) => onChange({ ...draft, reasonRequired })} />
+      <Check label="Result required" checked={draft.resultRequired} onChange={(resultRequired) => onChange({ ...draft, resultRequired })} />
+      <Check label="More than one open request" checked={draft.multipleAllowed} onChange={(multipleAllowed) => onChange({ ...draft, multipleAllowed })} />
+      <Check label="Station may cancel" checked={draft.cancelAllowed} onChange={(cancelAllowed) => onChange({ ...draft, cancelAllowed })} />
+      <Field label="Waiting warning, seconds">
+        <Input inputMode="numeric" value={draft.waitingWarnAfter} onChange={(event) => onChange({ ...draft, waitingWarnAfter: event.target.value })} />
+      </Field>
+      <Field label="Assigned warning, seconds">
+        <Input inputMode="numeric" value={draft.assignedWarnAfter} onChange={(event) => onChange({ ...draft, assignedWarnAfter: event.target.value })} />
+      </Field>
+      <Field label="Escalate after, seconds">
+        <Input inputMode="numeric" value={draft.autoEscalateAfter} onChange={(event) => onChange({ ...draft, autoEscalateAfter: event.target.value })} />
+      </Field>
+      <Field label="New request addresses, one per line">
+        <Area value={draft.notify0} onChange={(notify0) => onChange({ ...draft, notify0 })} />
+      </Field>
+      <Field label="Overdue addresses, one per line">
+        <Area value={draft.notify1} onChange={(notify1) => onChange({ ...draft, notify1 })} />
+      </Field>
+      <Field label="Escalated addresses, one per line">
+        <Area value={draft.notify2} onChange={(notify2) => onChange({ ...draft, notify2 })} />
+      </Field>
+    </>
+  );
+}
+
+function StationFields({
+  draft, queues, andons, onChange,
+}: {
+  draft: StationDraft;
+  queues: Queue[];
+  andons: Andon[];
+  onChange: (draft: StationDraft) => void;
+}) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Line">
+        <Input value={draft.lineId} onChange={(event) => onChange({ ...draft, lineId: event.target.value })} />
+      </Field>
+      <Field label="Order">
+        <Input inputMode="numeric" value={draft.order} onChange={(event) => onChange({ ...draft, order: event.target.value })} />
+      </Field>
+      <Check label="Require a confirm step" checked={draft.requireConfirm} onChange={(requireConfirm) => onChange({ ...draft, requireConfirm })} />
+      <Checks
+        legend="Queues this station can call. None means any queue."
+        options={queues.map((queue) => ({ id: queue.id, name: queue.name }))}
+        selected={draft.queueIds}
+        onToggle={(id) => onChange({ ...draft, queueIds: toggleId(draft.queueIds, id) })}
+      />
+      <Checks
+        legend="Andons"
+        options={andons.map((andon) => ({ id: andon.id, name: andon.name }))}
+        selected={draft.andonIds}
+        onToggle={(id) => onChange({ ...draft, andonIds: toggleId(draft.andonIds, id) })}
+      />
+    </>
+  );
+}
+
+function AndonFields({
+  draft, queues, stations, onChange,
+}: {
+  draft: AndonDraft;
+  queues: Queue[];
+  stations: Station[];
+  onChange: (draft: AndonDraft) => void;
+}) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Govee device">
+        <Input value={draft.goveeDevice} onChange={(event) => onChange({ ...draft, goveeDevice: event.target.value })} />
+      </Field>
+      <Field label="Govee model">
+        <Input value={draft.goveeModel} onChange={(event) => onChange({ ...draft, goveeModel: event.target.value })} />
+      </Field>
+      <p className="text-base text-ink-muted">Light is {draft.state || "green"}. The scheduler sets it from open tickets.</p>
+      <Checks
+        legend="Stations"
+        options={stations.map((station) => ({ id: station.id, name: station.name }))}
+        selected={draft.stationIds}
+        onToggle={(id) => onChange({ ...draft, stationIds: toggleId(draft.stationIds, id) })}
+      />
+      <Checks
+        legend="Queues"
+        options={queues.map((queue) => ({ id: queue.id, name: queue.name }))}
+        selected={draft.queueIds}
+        onToggle={(id) => onChange({ ...draft, queueIds: toggleId(draft.queueIds, id) })}
+      />
+    </>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+function Area({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <textarea
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      rows={4}
+      className="min-h-24 w-full rounded-[10px] border border-stroke bg-control px-3 py-2 text-base text-ink"
+    />
+  );
+}
+
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="flex min-h-11 items-center gap-3 text-base font-semibold">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
+function Checks({
+  legend, options, selected, onToggle,
+}: {
+  legend: string;
+  options: { id: string; name: string }[];
+  selected: string[];
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-base font-semibold text-navy">{legend}</legend>
+      {options.length === 0 ? <p className="text-base text-ink-muted">None yet.</p> : null}
+      {options.map((option) => (
+        <label key={option.id} className="flex min-h-11 items-center gap-3 text-base">
+          <input type="checkbox" checked={selected.includes(option.id)} onChange={() => onToggle(option.id)} />
+          {option.name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}

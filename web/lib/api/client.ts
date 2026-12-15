@@ -251,12 +251,38 @@ export function streamUrl(filter: { station?: string; queue?: string } = {}): st
 }
 
 /**
- * Admin collection path. Verbs and bodies are not specified in §4 yet, so this
- * does not call the server.
+ * Admin collection path. The server implements GET/POST on the collection and
+ * GET/PUT/DELETE on `/:id` for users, queues, stations, and andons. Shifts are
+ * named in §4 but not implemented.
  */
 export function adminPath(resource: AdminResource, id?: string): string {
   const base = `${API_BASE}/admin/${resource}`;
   return id ? `${base}/${encodeURIComponent(id)}` : base;
+}
+
+export type AdminRecord = Exclude<AdminResource, "shifts">;
+
+export async function adminList<T>(resource: AdminRecord): Promise<T[]> {
+  return assertList(await request<unknown>(`/admin/${resource}`, { expect: "2xx" }), resource);
+}
+
+/** POST a new document (201) or PUT the full document (200). The server sets id and updatedAt. */
+export function adminSave<T>(resource: AdminRecord, id: string, body: unknown): Promise<T> {
+  if (id === "") {
+    return request<T>(`/admin/${resource}`, { method: "POST", body, expect: 201 });
+  }
+  return request<T>(`/admin/${resource}/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body,
+    expect: 200,
+  });
+}
+
+export async function adminDelete(resource: AdminRecord, id: string): Promise<void> {
+  await request<unknown>(`/admin/${resource}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    expect: "2xx",
+  });
 }
 
 export type UserName = { id: string; name: string };

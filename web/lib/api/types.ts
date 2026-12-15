@@ -128,6 +128,9 @@ export type User = {
   roles: string[];
   active: boolean;
   queueIds: string[];
+  sfiqId?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 /**

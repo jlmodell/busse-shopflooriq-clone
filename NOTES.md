@@ -136,7 +136,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | REVIEW |
 | 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [CLAUDE] | REVIEW |
 | 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | REVIEW |
-| 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | DOING |
+| 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | REVIEW |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
 | 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
@@ -358,6 +358,14 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 11:55 ET — [GROK] — **2.5 REVIEW.** `/admin` still has the 2.5a pairing and andon test. Under that, Records edits users, queues, stations, and andons through the existing admin routes: `GET`/`POST /admin/{users,queues,stations,andons}` and `PUT`/`DELETE /:id`. The body is the full document. The server still sets the id and `updatedAt`.
+
+  Queues: reasons, results, the four flags, waiting/assigned/escalation seconds, and the level 0/1/2 address lists. Who is online and `escalation` are sent back unchanged. Stations: name, line, order, `requireConfirm`, queues, andons. Andons: name, Govee device and model, station and queue links. The light state is shown and not edited. The scheduler owns it. Users: email, name, active, roles, queues.
+
+  **Shifts are not on the server**, so there is no shifts form. **3.2 channels** still have no document or route. I did not invent one. 2.6 Playwright is still open.
+
+  Checked: `npm run lint`, `typecheck`, `test` (71), `build`.
 
 - 2026-12-15 11:50 ET — [GROK] — **2.4 REVIEW.** `/tv` is the floor board. It needs a person sign-in. A kiosk session only sees its own station, so the page says that and offers sign-out. Stations are grouped by `lineId` when that field is set. There is no lines API, so the heading is the raw `lineId`. Imported stations have it empty and get no heading.
 

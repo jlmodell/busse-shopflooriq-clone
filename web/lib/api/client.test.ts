@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   actOnTicket,
+  adminDelete,
   adminPath,
+  adminSave,
   createTicket,
   listTickets,
   me,
@@ -201,6 +203,23 @@ describe("ticket client", () => {
     const { calls } = installFetch(() => jsonResponse(200, []));
     await listTickets({ queue: "parts", status: "open" });
     expect(calls[0]?.url).toBe("/api/v1/tickets?queue=parts&status=open");
+  });
+
+  test("admin save posts a new record and puts an existing one", async () => {
+    const created = installFetch(() => jsonResponse(201, { id: "new" }));
+    await adminSave("queues", "", { name: "Parts" });
+    expect(created.calls[0]?.url).toBe("/api/v1/admin/queues");
+    expect(created.calls[0]?.init?.method).toBe("POST");
+
+    const updated = installFetch(() => jsonResponse(200, { id: "q/1" }));
+    await adminSave("queues", "q/1", { id: "q/1", name: "Parts" });
+    expect(updated.calls[0]?.url).toBe("/api/v1/admin/queues/q%2F1");
+    expect(updated.calls[0]?.init?.method).toBe("PUT");
+
+    const removed = installFetch(() => new Response(null, { status: 204 }));
+    await adminDelete("stations", "st 1");
+    expect(removed.calls[0]?.url).toBe("/api/v1/admin/stations/st%201");
+    expect(removed.calls[0]?.init?.method).toBe("DELETE");
   });
 
   test("stream and admin paths stay on /api/v1", () => {
