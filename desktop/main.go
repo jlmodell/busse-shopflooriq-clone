@@ -31,7 +31,7 @@ import (
 
 // Set at build time: -ldflags "-X main.defaultServer=https://... -X main.version=v1.2.3"
 var (
-	defaultServer = "http://localhost:3000"
+	defaultServer = "https://shopfloor.bhd-ny.com"
 	version       = "dev"
 )
 
