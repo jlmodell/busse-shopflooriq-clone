@@ -114,7 +114,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 |---|---|---|---|
 | 1.1 | Ticket state machine + table tests (`internal/ticket`) | [CLAUDE] | DONE |
 | 1.2 | Email code generation/verification + tests (`internal/auth`) | [CLAUDE] | DONE |
-| 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [JEFF] | BLOCKED(Claude's sandbox can't reach proxy.golang.org — run `go get` locally, see §6) |
+| 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [GROK] | DOING |
 | 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | TODO (after 1.3) |
 | 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | TODO |
 | 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | TODO |
