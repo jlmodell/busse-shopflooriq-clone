@@ -2,6 +2,8 @@
 
 > "The most important part of this app is the useful comms." — Jeff, 2026-12-15
 >
+> **Decisions (Jeff, 2026-12-15):** build ladders + hunt groups, then flow builder + YAML, then one-tap accept + status bar. People directory comes from a **spreadsheet upload**. SMS/voice provider decided later (browser push/email first). Govee lights only exist at responder areas, so a light shows the **color of the station** that needs them.
+>
 > Status: **PROPOSAL** — nothing here is built yet beyond what exists today (queues, notify lists per level, escalation levels 0/1/2, andons, shifts). Decisions needed are marked **DECIDE**.
 
 ## 1. What Shop Floor IQ did, and what we have today
