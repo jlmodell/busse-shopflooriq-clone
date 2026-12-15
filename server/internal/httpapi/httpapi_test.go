@@ -374,6 +374,37 @@ func TestTimerRunsFromKiosk(t *testing.T) {
 	}
 }
 
+func TestPeopleImportAndGroups(t *testing.T) {
+	e := setup(t)
+	admin := e.login("jmodell@busseinc.com")
+	csv := "email,name,department,title,manager_email\nresp@busseinc.com,Resp R,Warehouse,Picker,boss@busseinc.com\nboss@busseinc.com,Boss,Warehouse,Warehouse Manager,\n"
+	req := httptest.NewRequest("POST", "/api/v1/admin/people/import?dry=true", strings.NewReader(csv))
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: admin})
+	resp, _ := e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != 200 || out["added"].(float64) != 1 || out["updated"].(float64) != 1 {
+		t.Fatalf("dry %d %v", resp.StatusCode, out)
+	}
+	if u, _ := e.a.Store.Users.Get(context.Background(), "u-resp"); u.Department != "" {
+		t.Fatal("dry run saved")
+	}
+	req = httptest.NewRequest("POST", "/api/v1/admin/people/import", strings.NewReader(csv))
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: admin})
+	resp, _ = e.f.Test(req, fiber.TestConfig{Timeout: 0})
+	if resp.StatusCode != 200 {
+		t.Fatalf("import %d", resp.StatusCode)
+	}
+	u, _ := e.a.Store.Users.Get(context.Background(), "u-resp")
+	if u.Department != "Warehouse" || u.ManagerID == "" || u.Roles[0] != "responder" {
+		t.Fatalf("resp after import = %+v", u)
+	}
+	resp2, g := e.do("POST", "/api/v1/admin/groups", `{"name":"Warehouse","memberIds":["u-resp"],"strategy":"first-available"}`, admin)
+	if resp2.StatusCode != 201 || g["strategy"] != "first-available" {
+		t.Fatalf("group %d %v", resp2.StatusCode, g)
+	}
+}
+
 func TestAdminOnly(t *testing.T) {
 	e := setup(t)
 	ck := e.login("resp@busseinc.com")

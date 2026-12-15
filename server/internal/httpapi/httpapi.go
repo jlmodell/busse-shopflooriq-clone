@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -21,6 +22,7 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/people"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/timerrun"
@@ -61,6 +63,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/timer-runs", s.openRuns)
 	authd.Post("/timer-runs", s.startRun)
 	authd.Post("/timer-runs/:id/actions", s.actRun)
+	authd.Get("/groups", list(func(st *store.Store) store.Repo[model.Group] { return st.Groups }, s))
 	authd.Get("/lines", list(func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s))
 	authd.Get("/channels", s.listChannels)
 	authd.Get("/queues/:id/responders", s.responders)
@@ -78,10 +81,13 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Post("/andons/:id/test", s.testAndon)
 	admin.Get("/admin/audit", s.listAudit)
 	admin.Post("/admin/users/:id/login-code", s.issueCode)
+	admin.Get("/admin/people.csv", s.peopleCSV)
+	admin.Post("/admin/people/import", s.peopleImport)
 	adminCRUD(admin, "users", func(st *store.Store) store.Repo[model.User] { return st.Users }, s, func(u *model.User) { u.Email = strings.ToLower(strings.TrimSpace(u.Email)) })
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
 	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
 	adminCRUD(admin, "andons", func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s, nil)
+	adminCRUD(admin, "groups", func(st *store.Store) store.Repo[model.Group] { return st.Groups }, s, nil)
 	adminCRUD(admin, "lines", func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s, nil)
 	adminCRUD(admin, "channels", func(st *store.Store) store.Repo[model.Channel] { return st.Channels }, s, nil)
 	adminCRUD(admin, "timers", func(st *store.Store) store.Repo[model.Timer] { return st.Timers }, s, nil)
@@ -483,6 +489,72 @@ func (s *Server) issueCode(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"code": code, "expiresAt": exp})
 }
 
+// peopleCSV downloads the people directory (edit in Excel, upload back).
+func (s *Server) peopleCSV(c fiber.Ctx) error {
+	us, err := s.App.Store.Users.Find(c.Context(), nil)
+	if err != nil {
+		return err
+	}
+	sort.Slice(us, func(i, j int) bool { return us[i].Name < us[j].Name })
+	c.Set("Content-Type", "text/csv; charset=utf-8")
+	c.Set("Content-Disposition", `attachment; filename="people.csv"`)
+	return c.Send(people.CSV(us))
+}
+
+// peopleImport accepts a CSV or .xlsx (multipart field "file", or the raw
+// body). ?dry=true previews without saving.
+func (s *Server) peopleImport(c fiber.Ctx) error {
+	data := c.Body()
+	if fh, err := c.FormFile("file"); err == nil {
+		f, err := fh.Open()
+		if err != nil {
+			return badRequest("could not read the upload")
+		}
+		defer f.Close()
+		if data, err = io.ReadAll(io.LimitReader(f, 5<<20)); err != nil {
+			return badRequest("could not read the upload")
+		}
+	}
+	rows, warnings, err := people.Parse(data)
+	if err != nil {
+		return badRequest(err.Error())
+	}
+	existing, err := s.App.Store.Users.Find(c.Context(), nil)
+	if err != nil {
+		return err
+	}
+	users, more := people.Merge(existing, rows, s.App.Cfg.EmailDomain, model.NewID)
+	warnings = append(warnings, more...)
+	known := map[string]bool{}
+	for _, u := range existing {
+		known[u.ID] = true
+	}
+	added := 0
+	for _, u := range users {
+		if !known[u.ID] {
+			added++
+		}
+	}
+	dry := c.Query("dry") == "true"
+	if !dry {
+		now := s.App.Now().UTC()
+		for _, u := range users {
+			if u.CreatedAt.IsZero() {
+				u.CreatedAt = now
+			}
+			u.UpdatedAt = now
+			if err := s.App.Store.Users.Put(c.Context(), u); err != nil {
+				return err
+			}
+		}
+		s.audit(c, "users", "people-import", "import", nil, map[string]any{"rows": len(rows), "added": added, "updated": len(users) - added})
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	return c.JSON(fiber.Map{"dry": dry, "rows": len(rows), "added": added, "updated": len(users) - added, "warnings": warnings})
+}
+
 func (s *Server) testAndon(c fiber.Ctx) error {
 	if err := s.App.TestAndon(c.Context(), c.Params("id")); err != nil {
 		return err
@@ -667,6 +739,8 @@ func keepCreatedAt[T any](d, prev T) T {
 		v.CreatedAt = any(prev).(model.Station).CreatedAt
 	case *model.Andon:
 		v.CreatedAt = any(prev).(model.Andon).CreatedAt
+	case *model.Group:
+		v.CreatedAt = any(prev).(model.Group).CreatedAt
 	case *model.Line:
 		v.CreatedAt = any(prev).(model.Line).CreatedAt
 	case *model.Channel:
@@ -732,6 +806,20 @@ func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
 		v.ID, v.UpdatedAt = id, now
 		if created {
 			v.CreatedAt = now
+		}
+	case *model.Group:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+		if v.MemberIDs == nil {
+			v.MemberIDs = []string{}
+		}
+		if v.Emails == nil {
+			v.Emails = []string{}
+		}
+		if v.Strategy == "" {
+			v.Strategy = "all"
 		}
 	case *model.Line:
 		v.ID, v.UpdatedAt = id, now
