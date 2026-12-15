@@ -8,6 +8,9 @@
   .\scripts\dev.ps1 -Restart        # stop both, git pull, start both again
   .\scripts\dev.ps1 -Stop           # stop both
   .\scripts\dev.ps1 -ServerOnly     # just restart the Go server (after backend changes)
+  .\scripts\dev.ps1 -Watch          # start both, then poll GitHub every 60 s: pull, and restart
+                                   # the Go server / reinstall web deps only when those changed
+  .\scripts\dev.ps1 -Watch -Interval 30
 #>
 param(
   [switch]$Mongo,
@@ -15,6 +18,8 @@ param(
   [switch]$Stop,
   [switch]$ServerOnly,
   [switch]$NoPull,
+  [switch]$Watch,
+  [int]$Interval = 60,
   [string]$Export = "",
   [string]$AdminEmails = "jmodell@busseinc.com"
 )
@@ -85,3 +90,51 @@ Write-Host "Web:  http://localhost:3000"
 if (-not $Mongo) { Write-Host "Mode: in-memory (data and sessions reset on server restart)" }
 Start-Sleep -Seconds 6
 Start-Process "http://localhost:3000"
+
+if (-not $Watch) { return }
+
+# ---- watch loop: runs in this window until Ctrl+C ----
+Write-Host ""
+Write-Host "Watching origin/main every $Interval s (Ctrl+C to stop watching; servers keep running)."
+Push-Location $Root
+try {
+  while ($true) {
+    Start-Sleep -Seconds $Interval
+    git fetch --quiet origin 2>$null
+    if ($LASTEXITCODE -ne 0) { Write-Host "$(Get-Date -Format T)  fetch failed, will retry"; continue }
+    $local  = git rev-parse HEAD
+    $remote = git rev-parse '@{u}'
+    if ($local -eq $remote) { continue }
+
+    if (git status --porcelain --untracked-files=no) {
+      Write-Warning "$(Get-Date -Format T)  new commits, but you have local edits - not pulling. Commit/stash, or run: git pull --rebase"
+      continue
+    }
+    git pull --rebase --quiet
+    if ($LASTEXITCODE -ne 0) { Write-Warning "pull failed - fix manually"; continue }
+    $changed = git diff --name-only $local HEAD
+    git log --oneline "$local..HEAD" | ForEach-Object { Write-Host "  + $_" }
+
+    $pids = Get-Content $PidFile | ConvertFrom-Json
+    if ($changed -match '^server/') {
+      Write-Host "$(Get-Date -Format T)  server changed - restarting Go server (in-memory data resets)"
+      if ($pids.server) { taskkill /PID $pids.server /T /F 2>$null | Out-Null }
+      Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
+        ForEach-Object { taskkill /PID $_.OwningProcess /T /F 2>$null | Out-Null }
+      $pids.server = Start-Server
+    }
+    if ($changed -match '^web/package(-lock)?\.json$') {
+      Write-Host "$(Get-Date -Format T)  web dependencies changed - reinstalling and restarting web"
+      if ($pids.web) { taskkill /PID $pids.web /T /F 2>$null | Out-Null }
+      Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue |
+        ForEach-Object { taskkill /PID $_.OwningProcess /T /F 2>$null | Out-Null }
+      Push-Location $Web; npm install; Pop-Location
+      $pids.web = Start-Web
+    } elseif ($changed -match '^web/') {
+      Write-Host "$(Get-Date -Format T)  web changed - Next.js reloads it automatically"
+    }
+    $pids | ConvertTo-Json | Set-Content $PidFile
+  }
+} finally {
+  Pop-Location
+}

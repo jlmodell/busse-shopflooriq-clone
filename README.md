@@ -29,6 +29,7 @@ dev -Restart   # stop both, pull, start both
 dev -ServerOnly  # restart just the Go server after backend changes
 dev -Mongo     # use MongoDB from server\.env instead of in-memory
 dev -Stop      # stop both
+dev -Watch     # start both, then auto-pull every 60 s and restart only what changed
 ```
 
 ## Quick start (server)
