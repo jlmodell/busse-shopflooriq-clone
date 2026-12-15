@@ -31,19 +31,29 @@ $Web    = Join-Path $Root "web"
 if (-not $Export) { $Export = Join-Path $Root "tools\sfiq-export\export" }
 $PidFile = Join-Path $env:TEMP "sfiq-dev-pids.json"
 
+function Kill-Tree($processId) {
+  if (-not $processId) { return }
+  # via cmd so a "process not found" message can't become a PowerShell error
+  cmd /c "taskkill /PID $processId /T /F >nul 2>&1" | Out-Null
+}
+
+function Free-Port([int]$port) {
+  Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+    ForEach-Object { Kill-Tree $_.OwningProcess }
+}
+
 function Stop-Dev([switch]$ServerOnly) {
   if (Test-Path $PidFile) {
     $pids = Get-Content $PidFile | ConvertFrom-Json
     $targets = if ($ServerOnly) { @($pids.server) } else { @($pids.server, $pids.web) }
     foreach ($p in $targets) {
-      if ($p) { taskkill /PID $p /T /F 2>$null | Out-Null }
+      Kill-Tree $p
     }
   }
   # Fallback: whatever still holds the ports
   $ports = if ($ServerOnly) { @(8080) } else { @(8080, 3000) }
   foreach ($port in $ports) {
-    Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
-      ForEach-Object { taskkill /PID $_.OwningProcess /T /F 2>$null | Out-Null }
+    Free-Port $port
   }
 }
 
@@ -118,16 +128,14 @@ try {
     $pids = Get-Content $PidFile | ConvertFrom-Json
     if ($changed -match '^server/') {
       Write-Host "$(Get-Date -Format T)  server changed - restarting Go server (in-memory data resets)"
-      if ($pids.server) { taskkill /PID $pids.server /T /F 2>$null | Out-Null }
-      Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
-        ForEach-Object { taskkill /PID $_.OwningProcess /T /F 2>$null | Out-Null }
+      Kill-Tree $pids.server
+      Free-Port 8080
       $pids.server = Start-Server
     }
     if ($changed -match '^web/package(-lock)?\.json$') {
       Write-Host "$(Get-Date -Format T)  web dependencies changed - reinstalling and restarting web"
-      if ($pids.web) { taskkill /PID $pids.web /T /F 2>$null | Out-Null }
-      Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue |
-        ForEach-Object { taskkill /PID $_.OwningProcess /T /F 2>$null | Out-Null }
+      Kill-Tree $pids.web
+      Free-Port 3000
       Push-Location $Web; npm install; Pop-Location
       $pids.web = Start-Web
     } elseif ($changed -match '^web/') {
