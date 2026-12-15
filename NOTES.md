@@ -22,7 +22,12 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: photos & files on requests
+### 2026-12-15 — CLAUDE: ladder editor (/admin/flows)
+- `/admin/flows` list + `/admin/flows/[id]` editor (`new` creates). Form covers everything in the YAML: basics, stations/lines, reasons/results, ladder rungs (time, label, notify targets via picker — hunt group / whole group / person / dept / title / manager-of, channels, light color), stop-on, re-ping, calendar, jump-the-rung. Live preview via /admin/flows/simulate; YAML tab edits the same flow as text. Server problems shown inline (e.g. "no manager on file" until the people sheet has managers).
+- Built general for document routing later (stop on complete = approval chain).
+- Kiosk picker now has the logo + Home (Jeff: no way back from it).
+
+## 2026-12-15 — CLAUDE: photos & files on requests
 - `POST /api/v1/tickets/:id/files` (multipart `file`, one per call, 15 MB, 20 per request), `GET /api/v1/files/:id`. Kiosks only for their own station; people any. Bytes in Mongo `attachments` (on-prem, covered by backups); ticket keeps `files[]` refs; `attach` ticket event + SSE update.
 - Types sniffed server-side: images (jpeg/png/gif/webp/heic), PDF, txt/csv, xlsx/xls/docx/doc. No SVG/HTML. Served with nosniff + sandbox CSP; images/PDF inline, others download.
 - Web: raise sheet has "📎 Add photo or file" (camera on tablets); uploads after the call goes out so photos never delay it. Board + kiosk show thumbnails/docs with "📎 Add". Big photos shrunk to 1920 px JPEG client-side.

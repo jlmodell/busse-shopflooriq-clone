@@ -132,6 +132,9 @@ export function AdminScreen() {
   return (
     <Frame>
       <h1 className="text-2xl font-medium">Admin</h1>
+      <Link href="/admin/flows" className="self-start rounded-md border px-3 py-1.5 text-sm font-medium underline-offset-2 hover:underline">
+        Request flows &amp; ladders →
+      </Link>
       {msg && <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">{msg}</p>}
 
       <section className="flex flex-col gap-3 rounded-lg border p-4">

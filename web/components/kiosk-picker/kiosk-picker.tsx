@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { BusseLogo } from "@/components/busse-logo";
 import { KioskScreen } from "@/components/kiosk/kiosk-screen";
 import { errorMessage, listLines, listStations, me } from "@/lib/api/client";
 import type { Line, Station } from "@/lib/api/types";
@@ -76,6 +77,12 @@ export function KioskPicker() {
 
   return (
     <div className="kiosk-shell px-6 py-8">
+      <div className="mb-6 flex items-center gap-4">
+        <BusseLogo href="/" />
+        <Link href="/" className="kiosk-secondary ml-auto">
+          Home
+        </Link>
+      </div>
       <h1 className="text-5xl">Open a station screen</h1>
       <p className="mt-2 text-2xl text-ink-muted">
         Each station has its own address — bookmark it on that location&apos;s PC. A PC paired from Admin opens its station automatically.
