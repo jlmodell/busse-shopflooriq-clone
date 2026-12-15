@@ -64,7 +64,7 @@ function Start-Server {
     if (-not (Test-Path $Export)) { Write-Warning "Export folder not found: $Export (starting empty)"; $cmd = "go run ./cmd/sfiq -mem" }
     else { $cmd = "go run ./cmd/sfiq -mem -seed `"$Export`"" }
   }
-  $script = "`$host.UI.RawUI.WindowTitle='SFIQ server (Go)'; `$env:ADMIN_EMAILS='$AdminEmails'; Set-Location '$Server'; $cmd"
+  $script = "`$host.UI.RawUI.WindowTitle='SFIQ server (Go)'; `$env:ADMIN_EMAILS='$AdminEmails'; `$env:HTTP_ADDR='127.0.0.1:8080'; Set-Location '$Server'; $cmd"
   (Start-Process powershell -ArgumentList "-NoExit", "-Command", $script -PassThru).Id
 }
 
