@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   actOnTicket,
   adminPath,
+  createTicket,
   listTickets,
   me,
+  redeemKiosk,
   requestCode,
   SESSION_COOKIE,
   streamUrl,
@@ -148,6 +150,50 @@ describe("ticket client", () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
       action: "transfer",
       toQueueId: "qc",
+    });
+  });
+
+  test("createTicket accepts only 201", async () => {
+    const ticket = {
+      id: "t1",
+      queueId: "parts",
+      stationId: "st1",
+      status: "waiting",
+      reason: "Missing piece",
+      note: "",
+      result: "",
+      assigneeId: "",
+      createdBy: "st1",
+      createdAt: "2026-12-15T15:00:00Z",
+      updatedAt: "2026-12-15T15:00:00Z",
+      level: 0,
+    };
+    const { calls } = installFetch(() => jsonResponse(201, ticket));
+    await expect(
+      createTicket({ stationId: "st1", queueId: "parts", reason: "Missing piece" }),
+    ).resolves.toEqual(ticket);
+    expect(calls[0]?.url).toBe("/api/v1/tickets");
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      stationId: "st1",
+      queueId: "parts",
+      reason: "Missing piece",
+    });
+
+    installFetch(() => jsonResponse(200, ticket));
+    await expect(
+      createTicket({ stationId: "st1", queueId: "parts" }),
+    ).rejects.toMatchObject({ status: 200, code: "http_error" });
+  });
+
+  test("redeemKiosk posts the code and requires a stationId", async () => {
+    const { calls } = installFetch(() => jsonResponse(200, { stationId: "st1" }));
+    await expect(redeemKiosk("AB12CD34")).resolves.toEqual({ stationId: "st1" });
+    expect(calls[0]?.url).toBe("/api/v1/auth/kiosk");
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ code: "AB12CD34" });
+
+    installFetch(() => jsonResponse(200, {}));
+    await expect(redeemKiosk("AB12CD34")).rejects.toMatchObject({
+      code: "bad_response",
     });
   });
 

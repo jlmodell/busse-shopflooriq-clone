@@ -186,8 +186,27 @@ export async function listAndons(): Promise<Andon[]> {
   return assertList(await request<unknown>("/andons", { expect: "2xx" }), "Andon");
 }
 
+/** POST /auth/kiosk — redeems a one-time pairing code and sets `sfiq_session`. */
+export async function redeemKiosk(code: string): Promise<{ stationId: string }> {
+  const body = await request<unknown>("/auth/kiosk", {
+    method: "POST",
+    body: { code },
+    expect: 200,
+  });
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    typeof (body as { stationId?: unknown }).stationId !== "string" ||
+    (body as { stationId: string }).stationId === ""
+  ) {
+    throw new ApiError(200, "bad_response", "Pairing response had no stationId.");
+  }
+  return { stationId: (body as { stationId: string }).stationId };
+}
+
+/** POST /tickets — 201 and the new ticket. 409 duplicate, 422 reason_required. */
 export async function createTicket(body: CreateTicketBody): Promise<Ticket> {
-  return request<Ticket>("/tickets", { method: "POST", body, expect: "2xx" });
+  return request<Ticket>("/tickets", { method: "POST", body, expect: 201 });
 }
 
 export async function listTickets(query: TicketListQuery = {}): Promise<Ticket[]> {

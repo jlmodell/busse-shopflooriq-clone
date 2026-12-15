@@ -1,10 +1,9 @@
 /**
  * JSON shapes for `/api/v1`.
  *
- * Ticket and command fields mirror `server/internal/ticket` (camelCase).
- * The Go structs have no `json` tags yet, so the server must add tags before
- * it marshals them — encoding/json would otherwise emit `ID`, `QueueID`, `Action`.
- * Times are RFC3339 strings. Auth errors follow `server/internal/auth` sentinels.
+ * Ticket fields match `server/internal/ticket` json tags. Queue and station
+ * fields match `server/internal/model`. Times are RFC3339 strings. Durations
+ * on queues are integer seconds.
  */
 
 export class ApiError extends Error {
@@ -41,6 +40,9 @@ export const API_ERROR = {
   mismatch: "mismatch",
   tooMany: "too_many",
   unauthorized: "unauthorized",
+  forbidden: "forbidden",
+  duplicate: "duplicate",
+  slowDown: "slow_down",
   invalidTransition: "invalid_transition",
   resultRequired: "result_required",
   reasonRequired: "reason_required",
@@ -76,8 +78,11 @@ export type Ticket = {
   note: string;
   result: string;
   assigneeId: string;
+  createdBy: string;
   createdAt: string;
   updatedAt: string;
+  acceptedAt?: string;
+  closedAt?: string;
   level: number;
 };
 
@@ -144,14 +149,13 @@ export type VerifyCodeBody = {
 };
 
 /**
- * Drafts from NOTES §2. Not in Go yet.
- * Timer fields are integer seconds (not encoding/json's nanosecond Duration).
- * `escalation` steps are unspecified, so they stay untyped.
+ * Matches `server/internal/model`. Timer fields are integer seconds.
+ * `notify` keys are "0" (new), "1" (overdue), "2" (escalated).
+ * `escalation` steps are still untyped.
  */
 export type Queue = {
   id: string;
   name: string;
-  /** Escalation level → hunt-group addresses. Key format is not fixed yet. */
   notify: Record<string, string[]>;
   reasons: string[];
   results: string[];
@@ -164,6 +168,7 @@ export type Queue = {
   autoEscalateAfter: number;
   depthThreshold: number;
   escalation: unknown[];
+  onlineUserIds: string[];
   sfiqId?: string;
   createdAt: string;
   updatedAt: string;
@@ -188,6 +193,7 @@ export type Andon = {
   goveeDevice: string;
   goveeModel: string;
   stationIds: string[];
+  queueIds: string[];
   state: string;
   lastSentAt?: string;
   sfiqId?: string;
