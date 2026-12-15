@@ -115,15 +115,15 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.1 | Ticket state machine + table tests (`internal/ticket`) | [CLAUDE] | DONE |
 | 1.2 | Email code generation/verification + tests (`internal/auth`) | [CLAUDE] | DONE |
 | 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [GROK] | DONE |
-| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | TODO |
-| 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | TODO |
-| 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | TODO |
-| 1.7 | Kiosk pairing: `POST /api/v1/stations/:id/pair` (admin) → device token | [CLAUDE] | TODO |
-| 1.8 | Ticket endpoints (see §4) | [CLAUDE] | TODO |
-| 1.9 | Escalation evaluator (pure) + scheduler loop | [CLAUDE] | TODO |
+| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | DOING |
+| 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | DOING |
+| 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | DOING |
+| 1.7 | Kiosk pairing: `POST /api/v1/stations/:id/pair` (admin) → device token | [CLAUDE] | DOING |
+| 1.8 | Ticket endpoints (see §4) | [CLAUDE] | DOING |
+| 1.9 | Escalation evaluator (pure) + scheduler loop | [CLAUDE] | DOING |
 | 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | TODO |
-| 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | TODO |
-| 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | TODO |
+| 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | DOING |
+| 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | DOING |
 | 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | TODO |
 | 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [GROK] | TODO |
 
