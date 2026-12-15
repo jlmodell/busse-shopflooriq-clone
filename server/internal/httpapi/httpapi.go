@@ -1,0 +1,437 @@
+// Package httpapi exposes the app over HTTP with Fiber v3. Routes follow
+// NOTES §4; error bodies are {"error": code, "message": text}.
+package httpapi
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/app"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
+)
+
+const CookieName = "sfiq_session"
+
+type Options struct {
+	SecureCookies bool
+}
+
+type Server struct {
+	App  *app.App
+	Opts Options
+}
+
+// New builds the Fiber app.
+func New(a *app.App, opts Options) *fiber.App {
+	s := &Server{App: a, Opts: opts}
+	f := fiber.New(fiber.Config{ErrorHandler: errorHandler, AppName: "sfiq", Immutable: true}) // Immutable: fasthttp reuses Params/Query buffers otherwise
+
+	f.Get("/healthz", func(c fiber.Ctx) error { return c.JSON(fiber.Map{"ok": true}) })
+
+	v1 := f.Group("/api/v1")
+	v1.Post("/auth/code", s.requestCode)
+	v1.Post("/auth/verify", s.verify)
+	v1.Post("/auth/kiosk", s.redeemPairing)
+
+	// Note: Group("", mw) would apply mw to every later /api/v1 route, so
+	// auth and admin checks are attached per route instead.
+	authd := routeMW{v1, []fiber.Handler{s.requireAuth}}
+	authd.Post("/auth/logout", s.logout)
+	authd.Get("/me", s.me)
+	authd.Get("/queues", list(func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s))
+	authd.Get("/stations", list(func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s))
+	authd.Get("/andons", list(func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s))
+	authd.Get("/tickets", s.listTickets)
+	authd.Post("/tickets", s.createTicket)
+	authd.Post("/tickets/:id/actions", s.act)
+	authd.Post("/queues/:id/presence", s.presence)
+	authd.Get("/stream", s.stream)
+
+	admin := routeMW{v1, []fiber.Handler{s.requireAuth, requireRole(model.RoleAdmin)}}
+	admin.Post("/stations/:id/pair", s.pair)
+	admin.Post("/andons/:id/test", s.testAndon)
+	adminCRUD(admin, "users", func(st *store.Store) store.Repo[model.User] { return st.Users }, s, func(u *model.User) { u.Email = strings.ToLower(strings.TrimSpace(u.Email)) })
+	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
+	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
+	adminCRUD(admin, "andons", func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s, nil)
+	return f
+}
+
+// routeMW registers routes with a fixed middleware chain in front.
+type routeMW struct {
+	r  fiber.Router
+	mw []fiber.Handler
+}
+
+func (m routeMW) add(method, path string, h fiber.Handler) {
+	hs := append(append([]any{}, anySlice(m.mw[1:])...), h)
+	m.r.Add([]string{method}, path, m.mw[0], hs...)
+}
+
+func anySlice(hs []fiber.Handler) []any {
+	out := make([]any, len(hs))
+	for i, h := range hs {
+		out[i] = h
+	}
+	return out
+}
+
+func (m routeMW) Get(p string, h fiber.Handler)    { m.add(http.MethodGet, p, h) }
+func (m routeMW) Post(p string, h fiber.Handler)   { m.add(http.MethodPost, p, h) }
+func (m routeMW) Put(p string, h fiber.Handler)    { m.add(http.MethodPut, p, h) }
+func (m routeMW) Delete(p string, h fiber.Handler) { m.add(http.MethodDelete, p, h) }
+
+// ---------- errors ----------
+
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e apiError) Error() string { return e.message }
+
+func errorHandler(c fiber.Ctx, err error) error {
+	status, code := http.StatusInternalServerError, "internal"
+	var ae apiError
+	var fe *fiber.Error
+	switch {
+	case errors.As(err, &ae):
+		status, code = ae.status, ae.code
+	case errors.As(err, &fe):
+		status, code = fe.Code, strings.ReplaceAll(strings.ToLower(http.StatusText(fe.Code)), " ", "_")
+	case errors.Is(err, auth.ErrBadEmail):
+		status, code = 400, "bad_email"
+	case errors.Is(err, auth.ErrDomain):
+		status, code = 400, "domain"
+	case errors.Is(err, auth.ErrExpired):
+		status, code = 401, "expired"
+	case errors.Is(err, auth.ErrUsed):
+		status, code = 401, "used"
+	case errors.Is(err, auth.ErrMismatch):
+		status, code = 401, "mismatch"
+	case errors.Is(err, auth.ErrTooMany):
+		status, code = 429, "too_many"
+	case errors.Is(err, app.ErrSlowDown):
+		status, code = 429, "slow_down"
+	case errors.Is(err, app.ErrUnauthorized):
+		status, code = 401, "unauthorized"
+	case errors.Is(err, app.ErrForbidden):
+		status, code = 403, "forbidden"
+	case errors.Is(err, store.ErrNotFound):
+		status, code = 404, "not_found"
+	case errors.Is(err, app.ErrDuplicate):
+		status, code = 409, "duplicate"
+	case errors.Is(err, ticket.ErrInvalidTransition):
+		status, code = 409, "invalid_transition"
+	case errors.Is(err, ticket.ErrResultRequired):
+		status, code = 422, "result_required"
+	case errors.Is(err, ticket.ErrReasonRequired):
+		status, code = 422, "reason_required"
+	case errors.Is(err, ticket.ErrCancelNotAllowed):
+		status, code = 422, "cancel_not_allowed"
+	case errors.Is(err, app.ErrInvalid):
+		status, code = 400, "invalid"
+	}
+	msg := err.Error()
+	if status == 500 {
+		msg = "internal error"
+	}
+	return c.Status(status).JSON(fiber.Map{"error": code, "message": msg})
+}
+
+func badRequest(msg string) error { return apiError{400, "invalid", msg} }
+
+// ---------- auth middleware ----------
+
+func principal(c fiber.Ctx) app.Principal {
+	p, _ := c.Locals("principal").(app.Principal)
+	return p
+}
+
+func (s *Server) requireAuth(c fiber.Ctx) error {
+	p, err := s.App.Authenticate(c.Context(), c.Cookies(CookieName))
+	if err != nil {
+		return err
+	}
+	c.Locals("principal", p)
+	return c.Next()
+}
+
+func requireRole(role string) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if !principal(c).Has(role) {
+			return app.ErrForbidden
+		}
+		return c.Next()
+	}
+}
+
+func (s *Server) setCookie(c fiber.Ctx, tok string, ttl time.Duration) {
+	c.Cookie(&fiber.Cookie{Name: CookieName, Value: tok, Path: "/", HTTPOnly: true, Secure: s.Opts.SecureCookies, SameSite: "Lax", Expires: time.Now().Add(ttl)})
+}
+
+// ---------- handlers ----------
+
+func (s *Server) requestCode(c fiber.Ctx) error {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {email}")
+	}
+	if err := s.App.RequestCode(c.Context(), in.Email); err != nil {
+		return err
+	}
+	return c.SendStatus(http.StatusAccepted)
+}
+
+func (s *Server) verify(c fiber.Ctx) error {
+	var in struct {
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {email, code}")
+	}
+	tok, u, err := s.App.VerifyCode(c.Context(), in.Email, in.Code, c.Get("User-Agent"))
+	if err != nil {
+		return err
+	}
+	s.setCookie(c, tok, s.App.Cfg.SessionTTL)
+	return c.JSON(u)
+}
+
+func (s *Server) redeemPairing(c fiber.Ctx) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {code}")
+	}
+	tok, stationID, err := s.App.RedeemPairing(c.Context(), in.Code, c.Get("User-Agent"))
+	if err != nil {
+		return err
+	}
+	s.setCookie(c, tok, s.App.Cfg.KioskTTL)
+	return c.JSON(fiber.Map{"stationId": stationID})
+}
+
+func (s *Server) logout(c fiber.Ctx) error {
+	_ = s.App.Logout(c.Context(), principal(c))
+	c.Cookie(&fiber.Cookie{Name: CookieName, Value: "", Path: "/", HTTPOnly: true, Secure: s.Opts.SecureCookies, Expires: time.Unix(0, 0)})
+	return c.SendStatus(http.StatusNoContent)
+}
+
+func (s *Server) me(c fiber.Ctx) error {
+	p := principal(c)
+	out := fiber.Map{}
+	if p.User != nil {
+		out["user"] = p.User
+	}
+	if p.StationID != "" {
+		out["stationId"] = p.StationID
+	}
+	return c.JSON(out)
+}
+
+func list[T store.Doc](repo func(*store.Store) store.Repo[T], s *Server) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		xs, err := repo(s.App.Store).Find(c.Context(), nil)
+		if err != nil {
+			return err
+		}
+		if xs == nil {
+			xs = []T{}
+		}
+		return c.JSON(xs)
+	}
+}
+
+func (s *Server) listTickets(c fiber.Ctx) error {
+	ts, err := s.App.ListTickets(c.Context(), principal(c), app.TicketQuery{Queue: c.Query("queue"), Station: c.Query("station"), Status: c.Query("status")})
+	if err != nil {
+		return err
+	}
+	return c.JSON(ts)
+}
+
+func (s *Server) createTicket(c fiber.Ctx) error {
+	var in app.NewTicket
+	if err := c.Bind().JSON(&in); err != nil || in.StationID == "" || in.QueueID == "" {
+		return badRequest("body must be JSON {stationId, queueId, reason?, note?}")
+	}
+	t, err := s.App.CreateTicket(c.Context(), principal(c), in)
+	if err != nil {
+		return err
+	}
+	return c.Status(http.StatusCreated).JSON(t)
+}
+
+func (s *Server) act(c fiber.Ctx) error {
+	var cmd ticket.Command
+	if err := c.Bind().JSON(&cmd); err != nil || cmd.Action == "" {
+		return badRequest("body must be JSON {action, ...}")
+	}
+	t, err := s.App.ActOnTicket(c.Context(), principal(c), c.Params("id"), cmd)
+	if err != nil {
+		return err
+	}
+	return c.JSON(t)
+}
+
+func (s *Server) presence(c fiber.Ctx) error {
+	var in struct {
+		Online bool `json:"online"`
+	}
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {online}")
+	}
+	q, err := s.App.SetPresence(c.Context(), principal(c), c.Params("id"), in.Online)
+	if err != nil {
+		return err
+	}
+	return c.JSON(q)
+}
+
+func (s *Server) pair(c fiber.Ctx) error {
+	code, exp, err := s.App.CreatePairing(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"code": code, "expiresAt": exp, "url": s.App.Cfg.PublicURL + "/kiosk?pair=" + code})
+}
+
+func (s *Server) testAndon(c fiber.Ctx) error {
+	if err := s.App.TestAndon(c.Context(), c.Params("id")); err != nil {
+		return err
+	}
+	return c.SendStatus(http.StatusAccepted)
+}
+
+// stream sends Server-Sent Events until the client disconnects.
+func (s *Server) stream(c fiber.Ctx) error {
+	p := principal(c)
+	station := c.Query("station")
+	if p.User == nil {
+		station = p.StationID
+	}
+	sub := s.App.Hub.Subscribe(station, c.Query("queue"))
+	c.Set("Content-Type", "text/event-stream")
+	c.Set("Cache-Control", "no-cache")
+	c.Set("Connection", "keep-alive")
+	c.Set("X-Accel-Buffering", "no")
+	return c.SendStreamWriter(func(w *bufio.Writer) {
+		defer s.App.Hub.Unsubscribe(sub)
+		ping := time.NewTicker(25 * time.Second)
+		defer ping.Stop()
+		fmt.Fprint(w, ": connected\n\n")
+		if w.Flush() != nil {
+			return
+		}
+		for {
+			select {
+			case frame := <-sub.C:
+				if _, err := w.Write(frame); err != nil {
+					return
+				}
+			case <-ping.C:
+				fmt.Fprint(w, ": ping\n\n")
+			}
+			if w.Flush() != nil {
+				return
+			}
+		}
+	})
+}
+
+// ---------- admin CRUD ----------
+
+type stamped interface {
+	store.Doc
+}
+
+func adminCRUD[T stamped](r routeMW, name string, repo func(*store.Store) store.Repo[T], s *Server, normalize func(*T)) {
+	base := "/admin/" + name
+	r.Get(base, list(repo, s))
+	r.Get(base+"/:id", func(c fiber.Ctx) error {
+		d, err := repo(s.App.Store).Get(c.Context(), c.Params("id"))
+		if err != nil {
+			return err
+		}
+		return c.JSON(d)
+	})
+	save := func(c fiber.Ctx, id string, status int) error {
+		var d T
+		if err := c.Bind().JSON(&d); err != nil {
+			return badRequest("invalid JSON body")
+		}
+		d = withIDAndTimes(d, id, s.App.Now().UTC(), status == http.StatusCreated)
+		if normalize != nil {
+			normalize(&d)
+		}
+		if err := repo(s.App.Store).Put(c.Context(), d); err != nil {
+			return err
+		}
+		if name == "andons" || name == "stations" || name == "queues" {
+			s.App.RefreshAndons(context.WithoutCancel(c.Context()))
+		}
+		return c.Status(status).JSON(d)
+	}
+	r.Post(base, func(c fiber.Ctx) error { return save(c, model.NewID(), http.StatusCreated) })
+	r.Put(base+"/:id", func(c fiber.Ctx) error {
+		if _, err := repo(s.App.Store).Get(c.Context(), c.Params("id")); err != nil {
+			return err
+		}
+		return save(c, c.Params("id"), http.StatusOK)
+	})
+	r.Delete(base+"/:id", func(c fiber.Ctx) error {
+		if err := repo(s.App.Store).Delete(c.Context(), c.Params("id")); err != nil {
+			return err
+		}
+		return c.SendStatus(http.StatusNoContent)
+	})
+}
+
+// withIDAndTimes sets the id and timestamps on the known document types.
+func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
+	switch v := any(&d).(type) {
+	case *model.User:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+		if v.Roles == nil {
+			v.Roles = []string{}
+		}
+		if v.QueueIDs == nil {
+			v.QueueIDs = []string{}
+		}
+	case *model.Queue:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+	case *model.Station:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+	case *model.Andon:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+	}
+	return d
+}

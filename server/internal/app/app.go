@@ -1,0 +1,526 @@
+// Package app is the service layer: it ties the pure domain packages (auth,
+// ticket, escalation) to storage, mail, lights and live events. HTTP handlers
+// call it; it never imports Fiber.
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/auth"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/escalation"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/mail"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
+)
+
+// Lights drives a physical andon. State is one of model.Andon* constants.
+type Lights interface {
+	Set(ctx context.Context, device, model, state string) error
+}
+
+// Alerter posts IT/ops alerts (opsalert.Alerter satisfies it).
+type Alerter interface {
+	Alert(ctx context.Context, key, text string) (bool, error)
+}
+
+type Config struct {
+	EmailDomain     string        // busseinc.com
+	AdminEmails     []string      // bootstrap admins
+	AutoCreateUsers bool          // unknown @domain emails become users with no roles
+	SessionTTL      time.Duration // person sessions
+	KioskTTL        time.Duration // paired tablets
+	PublicURL       string        // used in emails
+	CodeResendGap   time.Duration
+}
+
+type App struct {
+	Cfg    Config
+	Store  *store.Store
+	Mail   mail.Mailer
+	Hub    *hub.Hub
+	Lights Lights // nil = virtual only
+	Ops    Alerter
+	Now    func() time.Time
+
+	lightMu  sync.Mutex
+	lightCur map[string]string // andon id -> last state pushed to lights
+}
+
+var (
+	ErrUnauthorized = errors.New("unauthorized")
+	ErrForbidden    = errors.New("forbidden")
+	ErrNotFound     = store.ErrNotFound
+	ErrInvalid      = errors.New("invalid request")
+	ErrDuplicate    = errors.New("an open ticket already exists for this station and queue")
+	ErrSlowDown     = errors.New("code recently sent; wait before requesting another")
+)
+
+func (a *App) now() time.Time { return a.Now().UTC() }
+
+func tokenHash(tok string) string {
+	h := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(h[:])
+}
+
+func randomToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ---------- auth ----------
+
+// RequestCode emails a login code. It returns nil for unknown users too so
+// callers can't probe which addresses exist; only domain/format errors surface.
+func (a *App) RequestCode(ctx context.Context, rawEmail string) error {
+	email, err := auth.NormalizeEmail(rawEmail, a.Cfg.EmailDomain)
+	if err != nil {
+		return err
+	}
+	if prev, err := a.Store.Challenges.Get(ctx, email); err == nil && !prev.Used && a.now().Sub(prev.SentAt) < a.Cfg.CodeResendGap {
+		return ErrSlowDown
+	}
+	if _, err := a.userForLogin(ctx, email, false); err != nil {
+		slog.Info("login code requested for unknown/inactive user", "email", email)
+		return nil
+	}
+	code, ch, err := auth.NewCode(email, a.now())
+	if err != nil {
+		return err
+	}
+	if err := a.Store.Challenges.Put(ctx, model.Challenge{ID: email, Email: email, CodeHash: ch.CodeHash, ExpiresAt: ch.ExpiresAt, SentAt: a.now()}); err != nil {
+		return err
+	}
+	err = a.Mail.Send(ctx, mail.Message{
+		To:      []string{email},
+		Subject: "Shop Floor sign-in code: " + code,
+		Text:    fmt.Sprintf("Your sign-in code is %s\n\nIt expires in %d minutes. If you didn't ask for it, ignore this email.\n\n%s", code, int(auth.CodeTTL.Minutes()), a.Cfg.PublicURL),
+	})
+	if err != nil && a.Ops != nil {
+		_, _ = a.Ops.Alert(ctx, "smtp", "login email failed: "+err.Error())
+	}
+	return err
+}
+
+// userForLogin finds the user, creating admins/auto users when allowed.
+func (a *App) userForLogin(ctx context.Context, email string, create bool) (model.User, error) {
+	u, err := store.One(ctx, a.Store.Users, store.Filter{"email": {email}})
+	isAdmin := slices.Contains(a.Cfg.AdminEmails, email)
+	if errors.Is(err, store.ErrNotFound) && (isAdmin || a.Cfg.AutoCreateUsers) {
+		u = model.User{ID: model.NewID(), Email: email, Name: strings.Split(email, "@")[0], Active: true, Roles: []string{}, QueueIDs: []string{}, CreatedAt: a.now(), UpdatedAt: a.now()}
+		if isAdmin {
+			u.Roles = []string{model.RoleAdmin}
+		}
+		if create {
+			if err := a.Store.Users.Put(ctx, u); err != nil {
+				return u, err
+			}
+		}
+		return u, nil
+	}
+	if err != nil {
+		return u, err
+	}
+	if !u.Active {
+		return u, ErrForbidden
+	}
+	return u, nil
+}
+
+// VerifyCode checks the code and returns a new session token + user.
+func (a *App) VerifyCode(ctx context.Context, rawEmail, code, userAgent string) (string, model.User, error) {
+	email, err := auth.NormalizeEmail(rawEmail, a.Cfg.EmailDomain)
+	if err != nil {
+		return "", model.User{}, err
+	}
+	c, err := a.Store.Challenges.Get(ctx, email)
+	if err != nil {
+		return "", model.User{}, auth.ErrMismatch
+	}
+	ch := auth.Challenge{Email: c.Email, CodeHash: c.CodeHash, ExpiresAt: c.ExpiresAt, Attempts: c.Attempts, Used: c.Used}
+	verr := auth.Verify(&ch, code, a.now())
+	c.Attempts, c.Used = ch.Attempts, ch.Used
+	if err := a.Store.Challenges.Put(ctx, c); err != nil {
+		return "", model.User{}, err
+	}
+	if verr != nil {
+		return "", model.User{}, verr
+	}
+	u, err := a.userForLogin(ctx, email, true)
+	if err != nil {
+		return "", model.User{}, ErrUnauthorized
+	}
+	tok := randomToken()
+	err = a.Store.Sessions.Put(ctx, model.Session{ID: tokenHash(tok), UserID: u.ID, ExpiresAt: a.now().Add(a.Cfg.SessionTTL), CreatedAt: a.now(), UserAgent: userAgent})
+	return tok, u, err
+}
+
+// Principal is who is calling: a person or a paired station.
+type Principal struct {
+	User      *model.User
+	StationID string
+	SessionID string
+}
+
+func (p Principal) Has(role string) bool { return p.User != nil && p.User.Has(role) }
+
+func (p Principal) ActorID() string {
+	if p.User != nil {
+		return p.User.ID
+	}
+	return "station:" + p.StationID
+}
+
+func (a *App) Authenticate(ctx context.Context, tok string) (Principal, error) {
+	if tok == "" {
+		return Principal{}, ErrUnauthorized
+	}
+	s, err := a.Store.Sessions.Get(ctx, tokenHash(tok))
+	if err != nil || a.now().After(s.ExpiresAt) {
+		return Principal{}, ErrUnauthorized
+	}
+	p := Principal{SessionID: s.ID, StationID: s.StationID}
+	if s.UserID != "" {
+		u, err := a.Store.Users.Get(ctx, s.UserID)
+		if err != nil || !u.Active {
+			return Principal{}, ErrUnauthorized
+		}
+		p.User = &u
+	}
+	return p, nil
+}
+
+func (a *App) Logout(ctx context.Context, p Principal) error {
+	return a.Store.Sessions.Delete(ctx, p.SessionID)
+}
+
+// CreatePairing (admin) returns a one-time 8-char code, valid 15 minutes.
+func (a *App) CreatePairing(ctx context.Context, stationID string) (string, time.Time, error) {
+	if _, err := a.Store.Stations.Get(ctx, stationID); err != nil {
+		return "", time.Time{}, err
+	}
+	code := strings.ToUpper(randomToken()[:8])
+	exp := a.now().Add(15 * time.Minute)
+	return code, exp, a.Store.Pairings.Put(ctx, model.Pairing{ID: tokenHash(code), StationID: stationID, ExpiresAt: exp})
+}
+
+// RedeemPairing turns a pairing code into a long-lived kiosk session.
+func (a *App) RedeemPairing(ctx context.Context, code, userAgent string) (string, string, error) {
+	id := tokenHash(strings.ToUpper(strings.TrimSpace(code)))
+	p, err := a.Store.Pairings.Get(ctx, id)
+	if err != nil || a.now().After(p.ExpiresAt) {
+		return "", "", ErrUnauthorized
+	}
+	_ = a.Store.Pairings.Delete(ctx, id)
+	tok := randomToken()
+	err = a.Store.Sessions.Put(ctx, model.Session{ID: tokenHash(tok), StationID: p.StationID, ExpiresAt: a.now().Add(a.Cfg.KioskTTL), CreatedAt: a.now(), UserAgent: userAgent})
+	return tok, p.StationID, err
+}
+
+// ---------- tickets ----------
+
+type NewTicket struct {
+	StationID string `json:"stationId"`
+	QueueID   string `json:"queueId"`
+	Reason    string `json:"reason"`
+	Note      string `json:"note"`
+}
+
+func (a *App) CreateTicket(ctx context.Context, p Principal, in NewTicket) (model.Ticket, error) {
+	if p.User == nil && p.StationID != in.StationID {
+		return model.Ticket{}, ErrForbidden // kiosks raise only for their own station
+	}
+	st, err := a.Store.Stations.Get(ctx, in.StationID)
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("%w: station", ErrNotFound)
+	}
+	q, err := a.Store.Queues.Get(ctx, in.QueueID)
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("%w: queue", ErrNotFound)
+	}
+	if len(st.QueueIDs) > 0 && !slices.Contains(st.QueueIDs, q.ID) {
+		return model.Ticket{}, fmt.Errorf("%w: station cannot call this queue", ErrInvalid)
+	}
+	if q.ReasonRequired && strings.TrimSpace(in.Reason) == "" {
+		return model.Ticket{}, ticket.ErrReasonRequired
+	}
+	if !q.MultipleAllowed {
+		dup, _ := a.Store.Tickets.Find(ctx, store.Filter{"stationId": {st.ID}, "queueId": {q.ID}, "status": store.OpenStatuses})
+		if len(dup) > 0 {
+			return dup[0], ErrDuplicate
+		}
+	}
+	now := a.now()
+	t := model.Ticket{ID: model.NewID(), QueueID: q.ID, StationID: st.ID, Status: ticket.Waiting,
+		Reason: strings.TrimSpace(in.Reason), Note: strings.TrimSpace(in.Note), CreatedBy: p.ActorID(), CreatedAt: now, UpdatedAt: now}
+	if err := a.Store.Tickets.Put(ctx, t); err != nil {
+		return t, err
+	}
+	a.event(ctx, t, "create", p.ActorID(), "", string(t.Status), nil)
+	a.Hub.Publish(hub.Event{Type: "ticket.created", StationID: t.StationID, QueueID: t.QueueID, Data: t})
+	go a.notify(context.WithoutCancel(ctx), t, q, st, 0)
+	a.RefreshAndons(ctx)
+	return t, nil
+}
+
+func (a *App) ActOnTicket(ctx context.Context, p Principal, id string, cmd ticket.Command) (model.Ticket, error) {
+	t, err := a.Store.Tickets.Get(ctx, id)
+	if err != nil {
+		return t, err
+	}
+	// Kiosks may only cancel their own station's tickets; everything else needs a responder.
+	if p.User == nil {
+		if cmd.Action != ticket.Cancel || t.StationID != p.StationID {
+			return t, ErrForbidden
+		}
+	} else if !p.Has(model.RoleResponder) && !p.Has(model.RoleSupervisor) {
+		if !(cmd.Action == ticket.Cancel && t.CreatedBy == p.User.ID) {
+			return t, ErrForbidden
+		}
+	}
+	q, err := a.Store.Queues.Get(ctx, t.QueueID)
+	if err != nil {
+		return t, err
+	}
+	if cmd.Action == ticket.Transfer && cmd.ToQueueID != "" {
+		if _, err := a.Store.Queues.Get(ctx, cmd.ToQueueID); err != nil {
+			return t, fmt.Errorf("%w: target queue", ErrNotFound)
+		}
+	}
+	cmd.ActorID, cmd.At = p.ActorID(), a.now()
+	from := t.Status
+	nt, err := ticket.Apply(t, q.Rules(), cmd)
+	if err != nil {
+		return t, err
+	}
+	if err := a.Store.Tickets.Put(ctx, nt); err != nil {
+		return t, err
+	}
+	a.event(ctx, nt, string(cmd.Action), cmd.ActorID, string(from), string(nt.Status), map[string]any{"result": cmd.Result, "reason": cmd.Reason, "toQueueId": cmd.ToQueueID, "toUserId": cmd.ToUserID})
+	a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: nt.StationID, QueueID: nt.QueueID, Data: nt})
+	if cmd.Action == ticket.Transfer && nt.QueueID != t.QueueID {
+		if nq, err := a.Store.Queues.Get(ctx, nt.QueueID); err == nil {
+			st, _ := a.Store.Stations.Get(ctx, nt.StationID)
+			go a.notify(context.WithoutCancel(ctx), nt, nq, st, 0)
+		}
+	}
+	a.RefreshAndons(ctx)
+	return nt, nil
+}
+
+type TicketQuery struct {
+	Queue, Station, Status string
+}
+
+func (a *App) ListTickets(ctx context.Context, p Principal, q TicketQuery) ([]model.Ticket, error) {
+	f := store.Filter{}
+	if p.User == nil {
+		q.Station = p.StationID // kiosks see only their station
+	}
+	if q.Queue != "" {
+		f["queueId"] = []any{q.Queue}
+	}
+	if q.Station != "" {
+		f["stationId"] = []any{q.Station}
+	}
+	switch q.Status {
+	case "", "open":
+		f["status"] = store.OpenStatuses
+	case "all":
+	default:
+		f["status"] = []any{q.Status}
+	}
+	ts, err := a.Store.Tickets.Find(ctx, f)
+	if ts == nil {
+		ts = []model.Ticket{}
+	}
+	slices.SortFunc(ts, func(x, y model.Ticket) int { return x.CreatedAt.Compare(y.CreatedAt) })
+	return ts, err
+}
+
+func (a *App) SetPresence(ctx context.Context, p Principal, queueID string, online bool) (model.Queue, error) {
+	if p.User == nil {
+		return model.Queue{}, ErrForbidden
+	}
+	q, err := a.Store.Queues.Get(ctx, queueID)
+	if err != nil {
+		return q, err
+	}
+	q.OnlineUserIDs = slices.DeleteFunc(q.OnlineUserIDs, func(id string) bool { return id == p.User.ID })
+	if online {
+		q.OnlineUserIDs = append(q.OnlineUserIDs, p.User.ID)
+	}
+	q.UpdatedAt = a.now()
+	return q, a.Store.Queues.Put(ctx, q)
+}
+
+func (a *App) event(ctx context.Context, t model.Ticket, action, actor, from, to string, payload map[string]any) {
+	err := a.Store.TicketEvents.Put(ctx, model.TicketEvent{ID: model.NewID(), TicketID: t.ID, QueueID: t.QueueID, Action: action, ActorID: actor, From: from, To: to, At: a.now(), Payload: payload})
+	if err != nil {
+		slog.Error("ticket event", "err", err)
+	}
+}
+
+// notify emails the queue's recipients for a level ("0" = new ticket,
+// "1" = warning, "2" = escalated) and logs the attempt. Grok's internal/notify
+// (task 1.12) can replace this with richer templates.
+func (a *App) notify(ctx context.Context, t model.Ticket, q model.Queue, st model.Station, level int) {
+	to := q.Notify[fmt.Sprint(level)]
+	if len(to) == 0 {
+		return
+	}
+	what := map[int]string{0: "New request", 1: "OVERDUE", 2: "ESCALATED"}[level]
+	subj := fmt.Sprintf("[%s] %s — %s", what, q.Name, st.Name)
+	text := fmt.Sprintf("%s\n\nQueue:   %s\nStation: %s\nReason:  %s\nNote:    %s\nStatus:  %s\nOpened:  %s\n\n%s/board?queue=%s",
+		subj, q.Name, st.Name, t.Reason, t.Note, t.Status, t.CreatedAt.Local().Format("Jan 2 3:04 PM"), a.Cfg.PublicURL, q.ID)
+	err := a.Mail.Send(ctx, mail.Message{To: to, Subject: subj, Text: text})
+	logEntry := model.NotificationLog{ID: model.NewID(), TicketID: t.ID, Level: level, To: to, Subject: subj, At: a.now()}
+	if err != nil {
+		logEntry.Error = err.Error()
+		if a.Ops != nil {
+			_, _ = a.Ops.Alert(ctx, "smtp", "alert email failed: "+err.Error())
+		}
+	}
+	_ = a.Store.Notifications.Put(ctx, logEntry)
+}
+
+// ---------- scheduler ----------
+
+// Tick raises overdue tickets, notifies, and refreshes andons.
+func (a *App) Tick(ctx context.Context) error {
+	open, err := a.Store.Tickets.Find(ctx, store.Filter{"status": store.OpenStatuses})
+	if err != nil {
+		return err
+	}
+	qs, err := a.Store.Queues.Find(ctx, nil)
+	if err != nil {
+		return err
+	}
+	byID := map[string]model.Queue{}
+	for _, q := range qs {
+		byID[q.ID] = q
+	}
+	for _, r := range escalation.Evaluate(open, byID, a.now()) {
+		t := r.Ticket
+		t.UpdatedAt = a.now()
+		if err := a.Store.Tickets.Put(ctx, t); err != nil {
+			return err
+		}
+		a.event(ctx, t, "escalate", "system", fmt.Sprint(r.From), fmt.Sprint(t.Level), nil)
+		a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: t.StationID, QueueID: t.QueueID, Data: t})
+		st, _ := a.Store.Stations.Get(ctx, t.StationID)
+		for l := r.From + 1; l <= t.Level; l++ {
+			a.notify(ctx, t, byID[t.QueueID], st, l)
+		}
+	}
+	a.RefreshAndons(ctx)
+	return nil
+}
+
+// RefreshAndons recomputes every andon's color, saves changes, broadcasts, and
+// pushes to physical lights.
+func (a *App) RefreshAndons(ctx context.Context) {
+	open, err := a.Store.Tickets.Find(ctx, store.Filter{"status": store.OpenStatuses})
+	if err != nil {
+		return
+	}
+	andons, err := a.Store.Andons.Find(ctx, nil)
+	if err != nil {
+		return
+	}
+	for _, an := range andons {
+		s := escalation.AndonState(an, open)
+		if s != an.State {
+			an.State, an.UpdatedAt = s, a.now()
+			_ = a.Store.Andons.Put(ctx, an)
+			a.Hub.Publish(hub.Event{Type: "andon.changed", Data: an})
+		}
+		a.pushLight(ctx, an)
+	}
+}
+
+// pushLight sends to the physical light only when the state differs from what
+// was last pushed, in the background (Govee spacing can take seconds).
+func (a *App) pushLight(ctx context.Context, an model.Andon) {
+	if a.Lights == nil || an.GoveeDevice == "" {
+		return
+	}
+	a.lightMu.Lock()
+	if a.lightCur == nil {
+		a.lightCur = map[string]string{}
+	}
+	if a.lightCur[an.ID] == an.State {
+		a.lightMu.Unlock()
+		return
+	}
+	a.lightCur[an.ID] = an.State
+	a.lightMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		if err := a.Lights.Set(ctx, an.GoveeDevice, an.GoveeModel, an.State); err != nil {
+			a.lightMu.Lock()
+			delete(a.lightCur, an.ID) // retry next tick
+			a.lightMu.Unlock()
+			if a.Ops != nil {
+				_, _ = a.Ops.Alert(ctx, "govee:"+an.ID, fmt.Sprintf("andon %q (%s) failed: %v", an.Name, an.GoveeDevice, err))
+			}
+			return
+		}
+		an.LastSentAt = a.now()
+		if cur, err := a.Store.Andons.Get(ctx, an.ID); err == nil {
+			cur.LastSentAt = an.LastSentAt
+			_ = a.Store.Andons.Put(ctx, cur)
+		}
+	}()
+}
+
+// TestAndon flashes a light red then restores its state (admin "test" button).
+func (a *App) TestAndon(ctx context.Context, id string) error {
+	an, err := a.Store.Andons.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if a.Lights == nil || an.GoveeDevice == "" {
+		return fmt.Errorf("%w: no physical light configured", ErrInvalid)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_ = a.Lights.Set(ctx, an.GoveeDevice, an.GoveeModel, model.AndonRed)
+		time.Sleep(10 * time.Second)
+		_ = a.Lights.Set(ctx, an.GoveeDevice, an.GoveeModel, an.State)
+	}()
+	return nil
+}
+
+// RunScheduler ticks until ctx is done, alerting ops if a tick fails.
+func (a *App) RunScheduler(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := a.Tick(ctx); err != nil {
+				slog.Error("tick", "err", err)
+				if a.Ops != nil {
+					_, _ = a.Ops.Alert(ctx, "tick", "escalation tick failed: "+err.Error())
+				}
+			}
+		}
+	}
+}

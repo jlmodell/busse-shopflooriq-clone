@@ -196,3 +196,21 @@ func (c *Client) rollDay() {
 		c.dayStart, c.usedToday = now, 0
 	}
 }
+
+// Set adapts Apply to andon state names (green/yellow/red/off), so *Client
+// satisfies app.Lights.
+func (c *Client) Set(ctx context.Context, device, model, state string) error {
+	s := State{On: true}
+	switch state {
+	case "green":
+		s.Color = Green
+	case "yellow":
+		s.Color = Yellow
+	case "red":
+		s.Color = Red
+	default:
+		s.On = false
+	}
+	_, err := c.Apply(ctx, device, model, s)
+	return err
+}

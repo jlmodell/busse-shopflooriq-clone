@@ -1,0 +1,268 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/app"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/mail"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
+)
+
+type fakeLights struct {
+	mu  sync.Mutex
+	got map[string]string
+}
+
+func (f *fakeLights) Set(_ context.Context, device, _, state string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.got[device] = state
+	return nil
+}
+
+func (f *fakeLights) state(d string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.got[d]
+}
+
+type env struct {
+	t      *testing.T
+	f      *fiber.App
+	a      *app.App
+	mail   *mail.Capture
+	lights *fakeLights
+	now    *time.Time
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	now := time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)
+	st := store.NewMemory()
+	ctx := context.Background()
+	_ = st.Queues.Put(ctx, model.Queue{ID: "parts", Name: "Parts Request", ReasonRequired: true, Reasons: []string{"Missing parts"},
+		WaitingWarnAfter: 300, AutoEscalateAfter: 1800, Notify: map[string][]string{"0": {"parts@busseinc.com"}, "1": {"leads@busseinc.com"}}})
+	_ = st.Queues.Put(ctx, model.Queue{ID: "maint", Name: "Maintenance Request", ResultRequired: true})
+	_ = st.Stations.Put(ctx, model.Station{ID: "cnv1", Name: "CNV1", QueueIDs: []string{"parts", "maint"}})
+	_ = st.Andons.Put(ctx, model.Andon{ID: "a1", Name: "Parts_Prep", GoveeDevice: "55:24", GoveeModel: "H6052", QueueIDs: []string{"parts"}})
+	_ = st.Users.Put(ctx, model.User{ID: "u-resp", Email: "resp@busseinc.com", Name: "Resp", Active: true, Roles: []string{model.RoleResponder}})
+	m := &mail.Capture{}
+	lights := &fakeLights{got: map[string]string{}}
+	a := &app.App{
+		Cfg:   app.Config{EmailDomain: "busseinc.com", AdminEmails: []string{"jmodell@busseinc.com"}, SessionTTL: 24 * time.Hour, KioskTTL: 90 * 24 * time.Hour, PublicURL: "http://sfiq", CodeResendGap: 30 * time.Second},
+		Store: st, Mail: m, Hub: hub.New(), Lights: lights, Now: func() time.Time { return now },
+	}
+	return &env{t: t, f: New(a, Options{}), a: a, mail: m, lights: lights, now: &now}
+}
+
+func (e *env) do(method, path, body, cookie string) (*http.Response, map[string]any) {
+	e.t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, r)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != "" {
+		req.AddCookie(&http.Cookie{Name: CookieName, Value: cookie})
+	}
+	resp, err := e.f.Test(req, fiber.TestConfig{Timeout: 0, FailOnTimeout: false})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out map[string]any
+	b, _ := io.ReadAll(resp.Body)
+	_ = json.Unmarshal(b, &out)
+	return resp, out
+}
+
+func cookieOf(resp *http.Response) string {
+	for _, c := range resp.Cookies() {
+		if c.Name == CookieName {
+			return c.Value
+		}
+	}
+	return ""
+}
+
+var codeRe = regexp.MustCompile(`\b(\d{6})\b`)
+
+func (e *env) login(email string) string {
+	e.t.Helper()
+	resp, _ := e.do("POST", "/api/v1/auth/code", `{"email":"`+email+`"}`, "")
+	if resp.StatusCode != 202 {
+		e.t.Fatalf("code status %d", resp.StatusCode)
+	}
+	last := e.mail.Sent[len(e.mail.Sent)-1]
+	code := codeRe.FindString(last.Subject)
+	resp, body := e.do("POST", "/api/v1/auth/verify", `{"email":"`+email+`","code":"`+code+`"}`, "")
+	if resp.StatusCode != 200 {
+		e.t.Fatalf("verify %d %v", resp.StatusCode, body)
+	}
+	return cookieOf(resp)
+}
+
+func TestLoginFlowAndBootstrapAdmin(t *testing.T) {
+	e := setup(t)
+	ck := e.login("JModell@BusseInc.com")
+	resp, me := e.do("GET", "/api/v1/me", "", ck)
+	if resp.StatusCode != 200 {
+		t.Fatalf("me %d", resp.StatusCode)
+	}
+	u := me["user"].(map[string]any)
+	if u["email"] != "jmodell@busseinc.com" || u["roles"].([]any)[0] != "admin" {
+		t.Fatalf("me = %v", me)
+	}
+}
+
+func TestLoginRejectsOtherDomainsAndWrongCode(t *testing.T) {
+	e := setup(t)
+	resp, body := e.do("POST", "/api/v1/auth/code", `{"email":"x@gmail.com"}`, "")
+	if resp.StatusCode != 400 || body["error"] != "domain" {
+		t.Fatalf("got %d %v", resp.StatusCode, body)
+	}
+	e.do("POST", "/api/v1/auth/code", `{"email":"resp@busseinc.com"}`, "")
+	resp, body = e.do("POST", "/api/v1/auth/verify", `{"email":"resp@busseinc.com","code":"000000x"}`, "")
+	if resp.StatusCode != 401 || body["error"] != "mismatch" {
+		t.Fatalf("got %d %v", resp.StatusCode, body)
+	}
+}
+
+func TestUnknownUserGetsNoCodeButSame202(t *testing.T) {
+	e := setup(t)
+	resp, _ := e.do("POST", "/api/v1/auth/code", `{"email":"stranger@busseinc.com"}`, "")
+	if resp.StatusCode != 202 || len(e.mail.Sent) != 0 {
+		t.Fatalf("status %d, sent %d", resp.StatusCode, len(e.mail.Sent))
+	}
+}
+
+func TestUnauthenticated(t *testing.T) {
+	e := setup(t)
+	resp, body := e.do("GET", "/api/v1/tickets", "", "")
+	if resp.StatusCode != 401 || body["error"] != "unauthorized" {
+		t.Fatalf("got %d %v", resp.StatusCode, body)
+	}
+}
+
+func (e *env) kiosk(admin string) string {
+	e.t.Helper()
+	_, pair := e.do("POST", "/api/v1/stations/cnv1/pair", "", admin)
+	resp, _ := e.do("POST", "/api/v1/auth/kiosk", `{"code":"`+pair["code"].(string)+`"}`, "")
+	if resp.StatusCode != 200 {
+		e.t.Fatalf("kiosk redeem %d", resp.StatusCode)
+	}
+	return cookieOf(resp)
+}
+
+func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
+	e := setup(t)
+	admin := e.login("jmodell@busseinc.com")
+	kiosk := e.kiosk(admin)
+
+	// reason required
+	resp, body := e.do("POST", "/api/v1/tickets", `{"stationId":"cnv1","queueId":"parts"}`, kiosk)
+	if resp.StatusCode != 422 || body["error"] != "reason_required" {
+		t.Fatalf("got %d %v", resp.StatusCode, body)
+	}
+	// kiosk can't raise for another station
+	resp, _ = e.do("POST", "/api/v1/tickets", `{"stationId":"other","queueId":"parts","reason":"x"}`, kiosk)
+	if resp.StatusCode != 403 {
+		t.Fatalf("other station %d", resp.StatusCode)
+	}
+	resp, tk := e.do("POST", "/api/v1/tickets", `{"stationId":"cnv1","queueId":"parts","reason":"Missing parts"}`, kiosk)
+	if resp.StatusCode != 201 || tk["status"] != "waiting" {
+		t.Fatalf("create %d %v", resp.StatusCode, tk)
+	}
+	id := tk["id"].(string)
+	// duplicates blocked
+	resp, _ = e.do("POST", "/api/v1/tickets", `{"stationId":"cnv1","queueId":"parts","reason":"Missing parts"}`, kiosk)
+	if resp.StatusCode != 409 {
+		t.Fatalf("dup %d", resp.StatusCode)
+	}
+	// andon goes yellow
+	waitFor(t, func() bool { return e.lights.state("55:24") == "yellow" })
+
+	// kiosk cannot accept
+	resp, _ = e.do("POST", "/api/v1/tickets/"+id+"/actions", `{"action":"accept"}`, kiosk)
+	if resp.StatusCode != 403 {
+		t.Fatalf("kiosk accept %d", resp.StatusCode)
+	}
+
+	// 6 minutes later the tick escalates to level 1: leads emailed, andon red
+	*e.now = e.now.Add(6 * time.Minute)
+	if err := e.a.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return e.lights.state("55:24") == "red" })
+	waitFor(t, func() bool {
+		for _, m := range e.mail.Sent {
+			if strings.Contains(m.Subject, "OVERDUE") && m.To[0] == "leads@busseinc.com" {
+				return true
+			}
+		}
+		return false
+	})
+
+	// responder accepts, then completes; andon back to green
+	resp_ := e.login("resp@busseinc.com")
+	resp, body = e.do("POST", "/api/v1/tickets/"+id+"/actions", `{"action":"start"}`, resp_)
+	if resp.StatusCode != 409 || body["error"] != "invalid_transition" {
+		t.Fatalf("start before accept: %d %v", resp.StatusCode, body)
+	}
+	resp, body = e.do("POST", "/api/v1/tickets/"+id+"/actions", `{"action":"accept"}`, resp_)
+	if resp.StatusCode != 200 || body["assigneeId"] != "u-resp" {
+		t.Fatalf("accept %d %v", resp.StatusCode, body)
+	}
+	resp, body = e.do("POST", "/api/v1/tickets/"+id+"/actions", `{"action":"complete","result":"delivered"}`, resp_)
+	if resp.StatusCode != 200 || body["status"] != "completed" {
+		t.Fatalf("complete %d %v", resp.StatusCode, body)
+	}
+	waitFor(t, func() bool { return e.lights.state("55:24") == "green" })
+
+	// events recorded for reporting
+	evs, _ := e.a.Store.TicketEvents.Find(context.Background(), store.Filter{"ticketId": {id}})
+	if len(evs) != 4 { // create, escalate, accept, complete
+		t.Fatalf("events = %d", len(evs))
+	}
+}
+
+func TestAdminOnly(t *testing.T) {
+	e := setup(t)
+	ck := e.login("resp@busseinc.com")
+	resp, _ := e.do("GET", "/api/v1/admin/queues", "", ck)
+	if resp.StatusCode != 403 {
+		t.Fatalf("responder admin access %d", resp.StatusCode)
+	}
+	admin := e.login("jmodell@busseinc.com")
+	resp, q := e.do("POST", "/api/v1/admin/queues", `{"name":"Box Request","waitingWarnAfter":600}`, admin)
+	if resp.StatusCode != 201 || q["id"] == "" || q["name"] != "Box Request" {
+		t.Fatalf("create queue %d %v", resp.StatusCode, q)
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("condition not met")
+}
