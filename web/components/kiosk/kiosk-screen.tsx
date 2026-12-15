@@ -115,7 +115,12 @@ function clockFace(now: Date): { time: string; date: string } {
   };
 }
 
-export function KioskScreen() {
+/**
+ * routeStationId comes from /kiosk/[stationId]. A paired station PC always
+ * shows its own station (and is redirected there); a signed-in person
+ * (admin/supervisor/responder) can open any station's screen.
+ */
+export function KioskScreen({ routeStationId }: { routeStationId?: string } = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const pair = params.get("pair");
@@ -128,6 +133,7 @@ export function KioskScreen() {
   const [pending, setPending] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [isPerson, setIsPerson] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -142,7 +148,7 @@ export function KioskScreen() {
     redeemKiosk(pair)
       .then(() => {
         if (!cancelled) {
-          router.replace("/kiosk");
+          void me().then((s) => router.replace(s.stationId ? `/kiosk/${encodeURIComponent(s.stationId)}` : "/kiosk"));
         }
       })
       .catch(async (err: unknown) => {
@@ -150,7 +156,7 @@ export function KioskScreen() {
           const session = await me();
           if (session.stationId) {
             if (!cancelled) {
-              router.replace("/kiosk");
+              router.replace(`/kiosk/${encodeURIComponent(session.stationId)}`);
             }
             return;
           }
@@ -175,13 +181,19 @@ export function KioskScreen() {
     setView({ kind: "loading" });
     me()
       .then(async (session) => {
-        if (!session.stationId) {
+        if (session.stationId && routeStationId !== session.stationId) {
+          // A paired PC only ever shows its own station.
+          if (!cancelled) router.replace(`/kiosk/${encodeURIComponent(session.stationId)}`);
+          return;
+        }
+        if (!session.stationId && !(session.user && routeStationId)) {
           if (!cancelled) {
             setView(session.user ? { kind: "person" } : { kind: "unpaired" });
           }
           return;
         }
-        const stationId = session.stationId;
+        if (!cancelled) setIsPerson(!session.stationId);
+        const stationId = session.stationId ?? routeStationId!;
         const [stations, queues, tickets, andons, names, channels] = await Promise.all([
           listStations(),
           listQueues(),
@@ -235,9 +247,10 @@ export function KioskScreen() {
     return () => {
       cancelled = true;
     };
-  }, [pair, reload]);
+  }, [pair, reload, routeStationId, router]);
 
   const stationId = view.kind === "ready" ? view.station.id : null;
+  const personView = isPerson && view.kind === "ready";
   const stationRef = useRef<Station | null>(view.kind === "ready" ? view.station : null);
   if (view.kind === "ready") {
     stationRef.current = view.station;
@@ -406,6 +419,10 @@ export function KioskScreen() {
   }, [stationId]);
 
   async function leave() {
+    if (personView) {
+      router.push("/kiosk"); // people viewing a station go back to the picker
+      return;
+    }
     try {
       await logout();
     } catch {
@@ -549,7 +566,7 @@ export function KioskScreen() {
           </p>
           <ThemeToggle />
           <button type="button" onClick={() => void leave()} className="kiosk-secondary">
-            Leave
+            {personView ? "All stations" : "Leave"}
           </button>
         </div>
       </header>
