@@ -15,4 +15,6 @@ type (
 	notifT     = model.NotificationLog
 	shiftT     = model.Shift
 	calT       = model.BreakCalendar
+	timerT     = model.Timer
+	runT       = model.TimerRun
 )

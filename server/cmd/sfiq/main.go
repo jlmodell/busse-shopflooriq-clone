@@ -24,6 +24,7 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/hub"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/importer"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/mail"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/opsalert"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 )
@@ -112,10 +113,20 @@ func runImport(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ExitOnError)
 	dir := fs.String("dir", "./export", "sfiq-export output directory")
 	dry := fs.Bool("dry", false, "print what would be imported, write nothing")
+	history := fs.Bool("history", true, "also import timer history (timer_runs)")
 	_ = fs.Parse(args)
 	r, err := importer.Load(*dir, split(os.Getenv("ADMIN_EMAILS")), time.Now().UTC())
 	if err != nil {
 		return err
+	}
+	var timers []model.Timer
+	var runs []model.TimerRun
+	if *history {
+		timers, runs, err = importer.LoadTimers(*dir, r, mustLoc(env("PLANT_TZ", "America/New_York")), time.Now().UTC())
+		if err != nil {
+			fmt.Println("warning: timers not imported:", err)
+		}
+		printRunSummary(timers, runs)
 	}
 	fmt.Printf("queues %d, stations %d, andons %d, users %d, shifts %d, break calendars %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users), len(r.Shifts), len(r.Calendars))
 	for _, w := range r.Warnings {
@@ -145,6 +156,9 @@ func runImport(args []string) error {
 	if err := writeImport(ctx, st, r); err != nil {
 		return err
 	}
+	if err := writeTimers(ctx, st, timers, runs); err != nil {
+		return err
+	}
 	fmt.Println("import complete")
 	return nil
 }
@@ -155,11 +169,57 @@ func importInto(ctx context.Context, st *store.Store, dir string) error {
 		return err
 	}
 	slog.Info("seeded from export", "queues", len(r.Queues), "stations", len(r.Stations), "andons", len(r.Andons), "users", len(r.Users))
-	return writeImport(ctx, st, r)
+	if err := writeImport(ctx, st, r); err != nil {
+		return err
+	}
+	timers, runs, err := importer.LoadTimers(dir, r, mustLoc(env("PLANT_TZ", "America/New_York")), time.Now().UTC())
+	if err != nil {
+		slog.Warn("timers not seeded", "err", err)
+		return nil
+	}
+	slog.Info("seeded timer history", "timers", len(timers), "runs", len(runs))
+	return writeTimers(ctx, st, timers, runs)
 }
 
 // writeImport upserts imported config. Imported values overwrite admin edits
 // for the same ids (MVP); users already in the DB keep their id.
+func writeTimers(ctx context.Context, st *store.Store, timers []model.Timer, runs []model.TimerRun) error {
+	for _, t := range timers {
+		if err := st.Timers.Put(ctx, t); err != nil {
+			return err
+		}
+	}
+	for i, r := range runs {
+		if err := st.TimerRuns.Put(ctx, r); err != nil {
+			return err
+		}
+		if (i+1)%5000 == 0 {
+			fmt.Printf("  timer runs %d/%d\n", i+1, len(runs))
+		}
+	}
+	return nil
+}
+
+func printRunSummary(timers []model.Timer, runs []model.TimerRun) {
+	parsed := 0
+	var worked, wall int
+	for _, r := range runs {
+		if r.Item != "" {
+			parsed++
+		}
+		worked += r.WorkedSeconds
+		wall += r.WallSeconds
+	}
+	fmt.Printf("timers %d, timer runs %d (%d with item-lot-qty parsed)", len(timers), len(runs), parsed)
+	if wall > 0 {
+		fmt.Printf(", worked/wall time %.0f%%", 100*float64(worked)/float64(wall))
+	}
+	fmt.Println()
+	for _, t := range timers {
+		fmt.Printf("  timer %-28s active=%-5v stations %v calendar %q\n", t.Name, t.Active, t.StationIDs, t.CalendarID)
+	}
+}
+
 func mustLoc(name string) *time.Location {
 	loc, err := time.LoadLocation(name)
 	if err != nil {

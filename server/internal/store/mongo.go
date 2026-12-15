@@ -70,6 +70,7 @@ func NewMongo(ctx context.Context, uri, dbName string) (*Store, error) {
 		Andons: mongoRepo[andonT]{db.Collection("andons")}, Tickets: mongoRepo[ticketT]{db.Collection("tickets")},
 		TicketEvents: mongoRepo[eventT]{db.Collection("ticket_events")}, Notifications: mongoRepo[notifT]{db.Collection("notification_log")},
 		Shifts: mongoRepo[shiftT]{db.Collection("shifts")}, Calendars: mongoRepo[calT]{db.Collection("calendars")},
+		Timers: mongoRepo[timerT]{db.Collection("timers")}, TimerRuns: mongoRepo[runT]{db.Collection("timer_runs")},
 		Close: cl.Disconnect,
 	}
 	idx := []struct {
@@ -84,6 +85,8 @@ func NewMongo(ctx context.Context, uri, dbName string) (*Store, error) {
 		{"tickets", mongo.IndexModel{Keys: bson.D{{Key: "stationId", Value: 1}, {Key: "status", Value: 1}}}},
 		{"ticket_events", mongo.IndexModel{Keys: bson.D{{Key: "ticketId", Value: 1}, {Key: "at", Value: 1}}}},
 		{"ticket_events", mongo.IndexModel{Keys: bson.D{{Key: "at", Value: 1}}}},
+		{"timer_runs", mongo.IndexModel{Keys: bson.D{{Key: "startedAt", Value: 1}}}},
+		{"timer_runs", mongo.IndexModel{Keys: bson.D{{Key: "item", Value: 1}, {Key: "startedAt", Value: 1}}}},
 	}
 	for _, i := range idx {
 		if _, err := db.Collection(i.coll).Indexes().CreateOne(ctx, i.m); err != nil {

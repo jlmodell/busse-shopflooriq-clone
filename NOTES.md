@@ -91,6 +91,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | `andons` | `name`, `goveeDevice`, `goveeModel`, `stationIds`, `state`, `lastSentAt` |
 | `andon_events` | `andonId`, `state`, `cause` (ticketId/manual), `at` |
 | `shifts`, `calendars` | `shifts`: name, days[0-6], start "HH:MM", minutes. `calendars`: name, days, breaks[{name,start,end}]. Escalation clocks count only time inside a shift and outside the queue's break calendar |
+| `timers`, `timer_runs` | per-lot stopwatches; runs carry lot/item/qty, wall vs worked seconds, good flag, source sfiq\|live — for Metabase labor-per-lot |
 | `audit_log` | config changes: `actorId`, `collection`, `docId`, `diff`, `at` |
 
 `sfiqId` keeps the original Shop Floor IQ id so the importer is idempotent.
@@ -359,6 +360,7 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 12:25 ET — [CLAUDE] — **Timer history import.** `sfiq import` now also writes `timers` (8) and `timer_runs` (20,128 lots since 2022; `-history=false` to skip). Each run: timerName, station, lot as entered + parsed `item` / `lotNumber` / `qty` / `unit` (88% parse as ITEM-LOT-QTY), startedAt/completedAt (SFIQ local times → UTC), good flag, `wallSeconds`, `workedSeconds` (in-shift, minus the timer's break calendar), `sfiqSeconds` (SFIQ's own duration — equals wall time, so SFIQ did not exclude breaks). Overall worked/wall = 60%. `source: "sfiq"`; live runs (3.4 build) will use `source: "live"` in the same collection so Metabase has one table. Indexes on startedAt and item+startedAt. Live timers still wait on Jeff's 3 questions in docs/TIMERS.md.
 - 2026-12-15 12:05 ET — [CLAUDE] — **Shifts + break calendars; escalation counts working time only.** New `internal/workcal` (pure, tested incl. lunch, overnight gap, shift change, Sat→Sun second shift). Models `Shift`, `BreakCalendar`; `queue.calendarId`. Importer brings 2 shifts (First 06:30 +9h30, Second 16:00 +9h, Mon–Sat) and 3 break calendars (Hand Labor / Machines / Parts Prep). Imported queues default to **Hand Labor Breaks** (SFIQ had no per-queue calendar) — Jeff/admin can change per queue. `PLANT_TZ` (default America/New_York; tzdata embedded). Routes: `GET /shifts`, `GET /calendars`, admin CRUD `/admin/shifts`, `/admin/calendars`. With no shifts configured, escalation falls back to wall time. Grok: Queue type gains `calendarId`; admin queue form should offer a calendar picker.
 - 2026-12-15 11:55 ET — [GROK] — **2.5 REVIEW.** `/admin` still has the 2.5a pairing and andon test. Under that, Records edits users, queues, stations, and andons through the existing admin routes: `GET`/`POST /admin/{users,queues,stations,andons}` and `PUT`/`DELETE /:id`. The body is the full document. The server still sets the id and `updatedAt`.
 

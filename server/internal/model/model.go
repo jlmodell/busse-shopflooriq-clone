@@ -208,3 +208,43 @@ type BreakCalendar struct {
 }
 
 func (c BreakCalendar) GetID() string { return c.ID }
+
+// Timer is a per-lot job stopwatch definition (Hand Labor, Parts Prep, ...).
+type Timer struct {
+	ID         string    `json:"id" bson:"_id"`
+	Name       string    `json:"name" bson:"name"`
+	StationIDs []string  `json:"stationIds" bson:"stationIds"`
+	CalendarID string    `json:"calendarId" bson:"calendarId"` // breaks excluded from worked time
+	Active     bool      `json:"active" bson:"active"`
+	SfiqID     string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (t Timer) GetID() string { return t.ID }
+
+// TimerRun is one timed lot. Imported history and (later) live runs share it,
+// so Metabase sees one continuous table.
+type TimerRun struct {
+	ID            string    `json:"id" bson:"_id"`
+	TimerID       string    `json:"timerId" bson:"timerId"`
+	TimerName     string    `json:"timerName" bson:"timerName"`
+	StationID     string    `json:"stationId" bson:"stationId"`
+	StationName   string    `json:"stationName" bson:"stationName"`
+	Lot           string    `json:"lot" bson:"lot"`             // as entered, e.g. "9589R1-2330614-20CS"
+	Item          string    `json:"item" bson:"item"`           // parsed when Lot is ITEM-LOT-QTY[UNIT]
+	LotNumber     string    `json:"lotNumber" bson:"lotNumber"` // "2330614"
+	Qty           int       `json:"qty" bson:"qty"`
+	Unit          string    `json:"unit" bson:"unit"` // "CS", "PCS"
+	StartedAt     time.Time `json:"startedAt" bson:"startedAt"`
+	CompletedAt   time.Time `json:"completedAt,omitzero" bson:"completedAt,omitempty"`
+	Completed     bool      `json:"completed" bson:"completed"`
+	Good          bool      `json:"good" bson:"good"`
+	WallSeconds   int       `json:"wallSeconds" bson:"wallSeconds"`
+	WorkedSeconds int       `json:"workedSeconds" bson:"workedSeconds"` // in-shift, outside breaks
+	SfiqSeconds   int       `json:"sfiqSeconds" bson:"sfiqSeconds"`     // SFIQ's own Duration, for reconciliation
+	Source        string    `json:"source" bson:"source"`               // "sfiq" | "live"
+	SfiqID        string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+}
+
+func (r TimerRun) GetID() string { return r.ID }

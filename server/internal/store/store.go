@@ -40,6 +40,8 @@ type Store struct {
 	Notifications Repo[model.NotificationLog]
 	Shifts        Repo[model.Shift]
 	Calendars     Repo[model.BreakCalendar]
+	Timers        Repo[model.Timer]
+	TimerRuns     Repo[model.TimerRun]
 	Close         func(context.Context) error
 }
 
