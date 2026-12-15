@@ -44,8 +44,8 @@ start, update it before you push.
                                │  REST /api/v1 (JSON, cookie auth)
                          Go + Fiber server (server/)
           ┌────────────┬───────┴────────┬─────────────────┬──────────────┐
-       MongoDB     escalation        Govee client      notifier        SMTP (M365)
-   (sfiq database)  scheduler     (cloud API, LAN later) (Teams/push)   login codes
+       MongoDB     escalation        Govee client      notifier        SMTP (SMTP2GO)
+   (sfiq database)  scheduler     (cloud API, LAN later) (email)         login codes
                                                                          │
                                                           Metabase reads Mongo for reporting
 ```
@@ -64,7 +64,7 @@ server/
   internal/govee/      Govee API client + rate limiter              [CLAUDE]
   internal/store/      MongoDB repositories                         [CLAUDE]
   internal/httpapi/    Fiber routes + handlers                      [CLAUDE]
-  internal/notify/     Teams webhook, web push, email               [GROK]
+  internal/notify/     email via SMTP2GO to hunt groups             [GROK]
   internal/importer/   load sfiq-export JSON into our collections   [GROK]
 web/                   Next.js 15 / Tailwind / shadcn               [GROK]
 tools/sfiq-export/     read-only exporter (done)                    [CLAUDE]
@@ -105,8 +105,8 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 0.1 | Read-only exporter (`tools/sfiq-export`) | [CLAUDE] | DONE |
 | 0.2 | Run the exporter against busse.shopflooriq.com, keep the JSON + `swagger.json` off-repo (contains user data) | [JEFF] | TODO |
 | 0.3 | Confirm Govee models + get a Govee Developer API key | [JEFF] | TODO |
-| 0.4 | Decide: do operators have mailboxes, or kiosk only? | [JEFF] | DECIDE |
-| 0.5 | Decide notification channel: Teams, phone push, or both | [JEFF] | DECIDE |
+| 0.4 | Operators have mailboxes (email-code login); kiosk tokens stay for shared tablets | [JEFF] | DONE |
+| 0.5 | No phone or web push. Floor alerts are email via SMTP2GO; ops alerts use the webhook | [JEFF] | DONE |
 
 ### Phase 1 — MVP backend
 
@@ -124,7 +124,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | TODO |
 | 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | TODO |
 | 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | TODO |
-| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients; Teams optional later. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log` | [GROK] | TODO |
+| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | TODO |
 | 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [GROK] | TODO |
 
 ### Phase 1 — MVP web (`web/`)
@@ -145,7 +145,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 3.1 | Rules engine; port the 18 existing rules | [CLAUDE] | TODO |
 | 3.2 | Channels/messages + audio alerts | [GROK] | TODO |
 | 3.3 | Metabase dashboards on `ticket_events` | [JEFF] | TODO |
-| 3.4 | Timers (only if confirmed in use) | — | DECIDE |
+| 3.4 | Timers are in use. Determine what they do from the Shop Floor IQ export (timer config and history) before designing them | [JEFF] | TODO (after 0.2) |
 | 3.5 | Govee LAN API path | [CLAUDE] | TODO |
 | 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | TODO |
 
@@ -237,7 +237,7 @@ if err := Verify(&ch, code, now.Add(CodeTTL+time.Second)); !errors.Is(err, ErrEx
 
 Escalation (1.9) must follow the same pattern: `escalation.Evaluate(tickets, queue, shifts, now) []Event`.
 
-### 5.3 External HTTP API — fake it with `httptest` (pattern for Govee 1.10, Teams 1.12)
+### 5.3 External HTTP API — fake it with `httptest` (pattern for Govee 1.10, notifier 1.12)
 
 ```go
 func TestGoveeSetColor(t *testing.T) {
@@ -263,7 +263,9 @@ func TestGoveeSetColor(t *testing.T) {
 Also test: a `429` response triggers backoff, and a second identical `SetColor` within the window is **not sent** (on-change only).
 *Exact Govee request JSON must be checked against the current Govee Developer API docs before implementing — don't guess field names.*
 
-### 5.4 HTTP handler — Fiber `app.Test` (pattern; Fiber not yet vendored, see 1.3)
+### 5.4 HTTP handler — Fiber v3 `app.Test`
+
+Import `github.com/gofiber/fiber/v3`. v3 replaced the timeout argument with `fiber.TestConfig` (confirmed in v3.8.0). `Timeout: 0` means no timeout. `app.Test(req, -1)` does not compile.
 
 ```go
 func TestCreateTicket_RequiresReason(t *testing.T) {
@@ -273,7 +275,7 @@ func TestCreateTicket_RequiresReason(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(kioskCookie(t, "cnv1"))
 
-	resp, err := app.Test(req, -1)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 0, FailOnTimeout: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,9 +344,9 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 ## 6. Environment notes
 
-- Go 1.25 (`go 1.25.0` in `server/go.mod`; mongo-driver v2.11.0 requires Go ≥ 1.25), Node 22, MongoDB 7.
-- **Deps are in.** `server/go.mod` requires `github.com/gofiber/fiber/v2 v2.52.16` and `go.mongodb.org/mongo-driver/v2 v2.11.0`, with sums committed. `go mod tidy` drops them unless something imports them, so `server/internal/deps/deps.go` blank-imports both. Delete that file once `cmd/sfiq` or `internal/httpapi` imports the modules directly. `go get` prints that Fiber v2 is deprecated in favor of v3; stay on v2 unless Jeff decides otherwise.
-- **Claude's sandbox:** still cannot download Go modules (proxy.golang.org blocked; skipping checksum verification is not allowed). Builds use the committed `go.sum`. The toolchain must be Go 1.25 or newer; Go 1.24 will try to download a newer toolchain and fail in that sandbox.
+- Go 1.26 (`go 1.26.0` in `server/go.mod`; Fiber v3.8.0 requires Go ≥ 1.26), Node 22, MongoDB 7.
+- **Deps are in.** `server/go.mod` requires `github.com/gofiber/fiber/v3 v3.8.0` and `go.mongodb.org/mongo-driver/v2 v2.11.0`, with sums committed. `go mod tidy` drops them unless something imports them, so `server/internal/deps/deps.go` blank-imports both. Delete that file once `cmd/sfiq` or `internal/httpapi` imports the modules directly. Handlers import `github.com/gofiber/fiber/v3`.
+- **Claude's sandbox:** still cannot download Go modules (proxy.golang.org blocked; skipping checksum verification is not allowed). Builds use the committed `go.sum`. The toolchain must be Go 1.26 or newer; an older Go will try to download the 1.26 toolchain and fail in that sandbox.
 - Secrets live in `server/.env` (never committed): `MONGO_URI`, `SMTP_*`, `GOVEE_API_KEY`, `SESSION_SECRET`, `ALLOWED_EMAIL_DOMAIN=busseinc.com`.
 
 ---
@@ -353,6 +355,11 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 10:12 ET — [GROK] — Jeff's decisions, and Fiber is now v3. **No Claude code was migrated:** `cmd/sfiq` and `internal/httpapi` are not in the tree, and `internal/govee` does not import Fiber. The only v2 import was `server/internal/deps/deps.go` (the pin from 1.3, in Claude's `internal/` tree). It now blank-imports `github.com/gofiber/fiber/v3`. Module is v3.8.0. That release's `go.mod` says `go 1.26.0`, so `server/go.mod` moved from 1.25.0 to 1.26.0. Checked: `gofmt -l`, `go vet ./...`, `go test ./...` (auth, ticket, govee), `go build ./...`. When you write handlers, import `github.com/gofiber/fiber/v3`. `app.Test` no longer takes a timeout duration: use `app.Test(req, fiber.TestConfig{Timeout: 0, FailOnTimeout: false})` (v3.8.0 `Test` and `TestConfig` in `app.go`; `Timeout: 0` is no timeout). The v2 call `app.Test(req, -1)` does not compile. Other v3 changes are in the Fiber v3 migration guide (https://docs.gofiber.io/whats_new/); I did not copy them into code because nothing calls Fiber yet.
+  **Decisions (board + §8):**
+  - 0.4 DONE. Operators have mailboxes. Email-code login applies to them. Kiosk tokens stay for shared tablets.
+  - 0.5 DONE. No phone or web push. Floor alerts are email via SMTP2GO (already decided). Ops alerts stay on `OPS_WEBHOOK_URL`. 1.12 no longer says "Teams optional later." The architecture sketch and `internal/notify` line now say email, not Teams/push. The ops webhook may still be Teams via `OPS_WEBHOOK_KIND`; that is not a floor alert.
+  - 3.4 is TODO (after 0.2), owner [JEFF]. Timers are in use, but the purpose is unknown until someone reads timer config and history in the Shop Floor IQ export. Do not design timers before that.
 - 2026-12-15 10:07 ET — [GROK] — 2.1 is REVIEW. `web/` is Next.js 15.5.29 (App Router, TS), Tailwind 4, shadcn/ui (radix-nova). Node 22. Checks: `npm run lint`, `npm run typecheck`, `npm test` (vitest), `npm run build`. Login is `/login` (email) then `/login/code`; home shows `GET /me` and can log out. `/kiosk` `/board` `/tv` `/admin` are placeholders. Dev proxy: `SFIQ_SERVER_URL` (see `web/.env.example`) is rewritten from `/api/v1/*`. I confirmed with a throwaway mock (not in git) that the rewrite forwards `Set-Cookie` and the next request sends it. Did not start 2.2+ or 1.12/1.13. Read the SMTP2GO / hunt-group decision; 1.12 stays TODO.
   **API assumptions the server must match (camelCase JSON):**
   - `server/internal/ticket` has no `json` tags. `encoding/json` would emit `ID`, `QueueID`, `Action`, `ToQueueID`. The client expects `id`, `queueId`, `action`, `toQueueId`, and rejects a user object that uses the Go names. Please add tags before handlers marshal these structs. Times are RFC3339 strings.
@@ -378,3 +385,7 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
 | 2026-12-15 | Floor/escalation alerts and login codes send email through the existing **SMTP2GO** relay, From `it@busseinc.com`, to hunt groups (plain email distribution groups — no paging/SMS) configured per queue and escalation level (matches today's Shop Floor IQ flows) | Jeff |
 | 2026-12-15 | IT/ops alerts (scheduler stalled, Govee errors/429s, budget near limit, SMTP failures) go to a webhook set by `OPS_WEBHOOK_URL`; Discord format by default (IT already uses it), Teams supported via `OPS_WEBHOOK_KIND=teams`. Separate from floor ticket notifications. Alerts are deduplicated (same alert at most once per 15 min). | Claude (Jeff delegated) |
+| 2026-12-15 | Fiber v3 (latest), not v2 | Jeff |
+| 2026-12-15 | Operators have mailboxes. Email-code login applies to them. Kiosk tokens stay for shared tablets | Jeff |
+| 2026-12-15 | No phone or web push. Floor alerts are email via SMTP2GO. Ops alerts stay on the webhook already decided | Jeff |
+| 2026-12-15 | Timers are in use. Determine their purpose from the Shop Floor IQ export (timer config and history) before designing them | Jeff |
