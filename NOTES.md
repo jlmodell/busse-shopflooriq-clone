@@ -135,7 +135,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.1 | Next.js + Tailwind + shadcn scaffold, API client, auth pages (email → code) | [GROK] | REVIEW |
 | 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | REVIEW |
 | 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [CLAUDE] | REVIEW |
-| 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | DOING |
+| 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | REVIEW |
 | 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
@@ -358,6 +358,12 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 11:50 ET — [GROK] — **2.4 REVIEW.** `/tv` is the floor board. It needs a person sign-in. A kiosk session only sees its own station, so the page says that and offers sign-out. Stations are grouped by `lineId` when that field is set. There is no lines API, so the heading is the raw `lineId`. Imported stations have it empty and get no heading.
+
+  Each card is the virtual lamp (Green / Yellow / Red, with the word), the station name in Fraunces, and that station's open tickets: queue, reason, status when it is not waiting, Overdue or Escalated, and a tabular age. No open work says Clear. **Off and unknown andon states count as green** on this screen, matching the decision that a virtual andon shows green when clear. The color is the worse of the station's own open tickets and any andon linked by `station.andonIds` or `andon.stationIds`. A queue-only andon does not recolor a station. Live updates use the SSE stream, with a 5s poll if it does not open. No utility bar.
+
+  Checked: `npm run lint`, `typecheck`, `test` (67), `build`.
 
 - 2026-12-15 11:45 ET — [GROK] — **2.8 REVIEW.** Jeff paused 2.4. The kiosk now shows the station before anyone taps: station name, a large clock, linked andons with the light word (Green / Yellow / Red / Off), who is on duty, and one card per connected queue. Each card has the open request for this station (waiting / accepted / started, age, reason, note, cancel when `queue.cancelAllowed`) and a Request button. `requireConfirm` still gates the confirm step. Timers are omitted (3.4, post-MVP). House style, not the old Shop Floor IQ look.
 
