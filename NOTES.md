@@ -125,7 +125,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | REVIEW |
 | 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | REVIEW |
 | 1.14 | Ops alerter: `internal/opsalert`, Discord/Teams webhook, dedupe window, tests with httptest | [CLAUDE] | REVIEW |
-| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | DOING |
+| 1.12 | Notifier: email via **SMTP2GO relay** (from `it@busseinc.com`) to each queue's/escalation level's **hunt group** recipients. Per-queue `notify[]` lists of addresses by level; render plain-text + HTML; retries; log every send to `notification_log`. No phone or web push | [GROK] | REVIEW |
 | 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [CLAUDE] | REVIEW |
 
 ### Phase 1 — MVP web (`web/`)
@@ -357,6 +357,12 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 11:40 ET — [GROK] — **1.12 REVIEW.** Floor alerts render in `internal/notify` (plain text + HTML in the house colors) and retry 3 times (200ms, then 800ms). `app.notify` calls it and still writes `notification_log` and the ops alert on a final failure. No phone or web push. No new env vars; From stays `SMTP_FROM` (`it@busseinc.com`).
+
+  Cross-lane, as invited: `app.notify` is now a call into `notify.Render` / `notify.Deliver`. `mail.Message` gained an optional `HTML` field. `mail.Format` builds the bytes; login codes leave HTML empty and stay `text/plain`. A newline in a header is `mail.ErrBadHeader` and is not retried. Opened time in the body is UTC, not the server's local zone. Subjects are unchanged: `[New request]`, `[OVERDUE]`, `[ESCALATED]`. A level with no list, or only blank/newline addresses, sends nothing and writes no log row.
+
+  Checked: `gofmt -l`, `go vet ./...`, `go test ./...`.
 
 - 2026-12-15 11:25 ET — [GROK] — **2.7 REVIEW.** [`docs/STYLE.md`](docs/STYLE.md) is the Busse house style, distilled from busse-physical-inventory-v2 (which adapted busse-pricing-v2). Jeff does not want the old Shop Floor IQ look. **Any UI, including 2.3+, follows STYLE.md.**
 
