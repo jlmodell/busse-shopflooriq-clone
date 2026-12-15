@@ -1,0 +1,369 @@
+# NOTES — build log & coordination
+
+This file is the **shared source of truth** for everyone working on this repo:
+**Jeff** (owner), **Claude** (Anthropic) and **Grok** (xAI). Read it before you
+start, update it before you push.
+
+- Feature spec: [`docs/SPEC.md`](docs/SPEC.md)
+- Deadline: Shop Floor IQ paid service ends **2027-01-16**; hard shutdown ~**2027-03-17**.
+- Goal: MVP (tickets + escalation + Govee andons + kiosk) live on the floor **before mid-March 2027**.
+
+---
+
+## 0. Rules of the road (all agents)
+
+1. **Commit directly to `main`, small and often.** `git pull --rebase` before every push. Never force-push.
+2. **Claim before you code.** Change a task's flag to `DOING` with your name and push that one-line change *first*, so the other agent doesn't start the same thing.
+3. **Stay in your lane.** Only edit files in areas your task owns. If you must touch another owner's area, note it in the Handoff log (§7).
+4. **Every commit builds and tests green.** Run the checks in §5 before pushing. No "WIP, tests broken" commits on `main`.
+5. **Commit message format:** `<area>: <what>` — e.g. `server/ticket: add pickup transition`, `web/kiosk: queue buttons`. Add `[claude]` or `[grok]` at the end.
+6. **No secrets in git.** `.env` is ignored; add new settings to `server/.env.example` with a placeholder.
+7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
+8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
+
+### Flags
+
+| Flag | Meaning |
+|---|---|
+| `[CLAUDE]` `[GROK]` `[JEFF]` | Owner |
+| `TODO` | Not started, open to the owner |
+| `DOING` | Being worked right now — don't touch |
+| `REVIEW` | Done; other agent should read it and leave notes in §7 |
+| `DONE` | Merged, tested |
+| `BLOCKED(reason)` | Waiting on something — say what |
+| `DECIDE` | Needs a decision from Jeff |
+
+---
+
+## 1. Architecture
+
+```
+ floor tablets (kiosk)      responder phones / desks       TV floor board
+        │                          │                             │
+        └──────────── Next.js web (web/) ── SSE live updates ────┘
+                               │  REST /api/v1 (JSON, cookie auth)
+                         Go + Fiber server (server/)
+          ┌────────────┬───────┴────────┬─────────────────┬──────────────┐
+       MongoDB     escalation        Govee client      notifier        SMTP (M365)
+   (sfiq database)  scheduler     (cloud API, LAN later) (Teams/push)   login codes
+                                                                         │
+                                                          Metabase reads Mongo for reporting
+```
+
+- **One Go binary** (`server/cmd/sfiq`), deployed to a Proxmox VM as a systemd service. The web app can be served by `next start` on the same VM, behind a reverse proxy.
+- **Domain logic is pure Go with no I/O** (`internal/ticket`, `internal/auth`, `internal/escalation`). Handlers and stores call it. This is what makes it testable.
+
+### Repo layout
+
+```
+server/
+  cmd/sfiq/            main: config, wiring, HTTP server, scheduler start
+  internal/ticket/     ticket state machine (pure)                  [CLAUDE]
+  internal/auth/       email codes, sessions, kiosk tokens (pure)   [CLAUDE]
+  internal/escalation/ escalation evaluation (pure, fake clock)     [CLAUDE]
+  internal/govee/      Govee API client + rate limiter              [CLAUDE]
+  internal/store/      MongoDB repositories                         [CLAUDE]
+  internal/httpapi/    Fiber routes + handlers                      [CLAUDE]
+  internal/notify/     Teams webhook, web push, email               [GROK]
+  internal/importer/   load sfiq-export JSON into our collections   [GROK]
+web/                   Next.js 15 / Tailwind / shadcn               [GROK]
+tools/sfiq-export/     read-only exporter (done)                    [CLAUDE]
+docs/                  spec, API contract, decisions
+```
+
+---
+
+## 2. Data model (MongoDB, database `sfiq`)
+
+All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every document has `createdAt`, `updatedAt`.
+
+| Collection | Key fields |
+|---|---|
+| `users` | `email` (unique, lower-case), `name`, `roles` [admin\|supervisor\|responder], `active`, `queueIds` |
+| `login_challenges` | `email`, `codeHash`, `expiresAt` (TTL index), `attempts`, `used` |
+| `sessions` | `tokenHash`, `userId` or `stationId` (kiosk), `expiresAt` (TTL), `userAgent`, `revoked` |
+| `stations` | `name`, `lineId`, `order`, `queueIds`, `andonIds`, `requireConfirm`, `sfiqId` |
+| `lines` | `name`, `stationIds` |
+| `queues` | `name`, `reasons[]`, `results[]`, `reasonRequired`, `resultRequired`, `multipleAllowed`, `cancelAllowed`, `waitingWarnAfter`, `assignedWarnAfter`, `autoEscalateAfter`, `depthThreshold`, `escalation[]` (levels), `sfiqId` |
+| `tickets` | see `internal/ticket.Ticket`; plus `history[]` is **not** embedded — use `ticket_events` |
+| `ticket_events` | `ticketId`, `action`, `actorId`, `from`, `to`, `at`, `payload` — append-only, feeds Metabase |
+| `andons` | `name`, `goveeDevice`, `goveeModel`, `stationIds`, `state`, `lastSentAt` |
+| `andon_events` | `andonId`, `state`, `cause` (ticketId/manual), `at` |
+| `shifts`, `calendars` | shift windows and breaks (pause escalation clocks) |
+| `audit_log` | config changes: `actorId`, `collection`, `docId`, `diff`, `at` |
+
+`sfiqId` keeps the original Shop Floor IQ id so the importer is idempotent.
+
+---
+
+## 3. Task board
+
+### Phase 0 — salvage (before 2027-01-16)
+
+| # | Task | Owner | Status |
+|---|---|---|---|
+| 0.1 | Read-only exporter (`tools/sfiq-export`) | [CLAUDE] | DONE |
+| 0.2 | Run the exporter against busse.shopflooriq.com, keep the JSON + `swagger.json` off-repo (contains user data) | [JEFF] | TODO |
+| 0.3 | Confirm Govee models + get a Govee Developer API key | [JEFF] | TODO |
+| 0.4 | Decide: do operators have mailboxes, or kiosk only? | [JEFF] | DECIDE |
+| 0.5 | Decide notification channel: Teams, phone push, or both | [JEFF] | DECIDE |
+
+### Phase 1 — MVP backend
+
+| # | Task | Owner | Status |
+|---|---|---|---|
+| 1.1 | Ticket state machine + table tests (`internal/ticket`) | [CLAUDE] | DONE |
+| 1.2 | Email code generation/verification + tests (`internal/auth`) | [CLAUDE] | DONE |
+| 1.3 | Fiber + Mongo driver deps added to `server/go.mod` | [JEFF] | BLOCKED(Claude's sandbox can't reach proxy.golang.org — run `go get` locally, see §6) |
+| 1.4 | Config loading, `cmd/sfiq` main, `/healthz` | [CLAUDE] | TODO (after 1.3) |
+| 1.5 | Mongo store: users, challenges, sessions, queues, stations, tickets, events + indexes | [CLAUDE] | TODO |
+| 1.6 | Auth endpoints: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`; SMTP sender | [CLAUDE] | TODO |
+| 1.7 | Kiosk pairing: `POST /api/v1/stations/:id/pair` (admin) → device token | [CLAUDE] | TODO |
+| 1.8 | Ticket endpoints (see §4) | [CLAUDE] | TODO |
+| 1.9 | Escalation evaluator (pure) + scheduler loop | [CLAUDE] | TODO |
+| 1.10 | Govee client: on-change only, per-device 10/min limiter, daily budget, retry on 429 | [CLAUDE] | TODO |
+| 1.11 | SSE stream `GET /api/v1/stream?station=&queue=` | [CLAUDE] | TODO |
+| 1.12 | Notifier interface + Teams incoming-webhook impl + email fallback | [GROK] | TODO |
+| 1.13 | Importer: sfiq-export JSON → stations/queues/andons/users (idempotent on `sfiqId`) | [GROK] | TODO |
+
+### Phase 1 — MVP web (`web/`)
+
+| # | Task | Owner | Status |
+|---|---|---|---|
+| 2.1 | Next.js + Tailwind + shadcn scaffold, API client, auth pages (email → code) | [GROK] | TODO |
+| 2.2 | Kiosk station screen: big queue buttons, reason picker, note/photo, live status | [GROK] | TODO |
+| 2.3 | Responder board: per-queue list, accept/start/complete/reject/transfer, online toggle | [GROK] | TODO |
+| 2.4 | TV floor board: all stations, open tickets, age, virtual andon color | [GROK] | TODO |
+| 2.5 | Admin: users, queues (reasons/results/timers), stations, andons (test button) | [GROK] | TODO |
+| 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
+
+### Phase 2
+
+| # | Task | Owner | Status |
+|---|---|---|---|
+| 3.1 | Rules engine; port the 18 existing rules | [CLAUDE] | TODO |
+| 3.2 | Channels/messages + audio alerts | [GROK] | TODO |
+| 3.3 | Metabase dashboards on `ticket_events` | [JEFF] | TODO |
+| 3.4 | Timers (only if confirmed in use) | — | DECIDE |
+| 3.5 | Govee LAN API path | [CLAUDE] | TODO |
+| 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | TODO |
+
+---
+
+## 4. API contract (v1 draft — change only with a Handoff log note)
+
+Base `/api/v1`, JSON, auth via httpOnly cookie `sfiq_session`. Errors: `{"error":"code","message":"human text"}` with proper HTTP status.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| POST | `/auth/code` | anyone | `{email}` → always 202 (don't leak which emails exist) |
+| POST | `/auth/verify` | anyone | `{email, code}` → sets cookie, returns user |
+| POST | `/auth/logout` | user | |
+| GET | `/me` | user/kiosk | |
+| GET | `/queues` · `/stations` · `/andons` | user/kiosk | |
+| POST | `/tickets` | kiosk/user | `{stationId, queueId, reason?, note?}` |
+| GET | `/tickets?queue=&station=&status=open` | user/kiosk | open = waiting/accepted/started |
+| POST | `/tickets/:id/actions` | responder/kiosk | body = `ticket.Command` JSON: `{action, result?, reason?, toQueueId?, toUserId?}` → 200 ticket, 409 on `ErrInvalidTransition`, 422 on missing result/reason |
+| POST | `/queues/:id/presence` | responder | `{online: bool}` |
+| GET | `/stream` | user/kiosk | SSE events: `ticket.created`, `ticket.updated`, `andon.changed` |
+| POST | `/andons/:id/test` | admin | flashes the light |
+| CRUD | `/admin/{users,queues,stations,andons,shifts}` | admin | |
+
+---
+
+## 5. Testing standards (everyone follows these)
+
+**Before every push:**
+
+```bash
+# server
+cd server && gofmt -l . && go vet ./... && go test ./...
+# web
+cd web && npm run lint && npm run typecheck && npm test
+```
+
+Principles:
+- **Pure logic gets table-driven unit tests** that cover every branch and every error.
+- **Inject time.** Never call `time.Now()` inside domain code — pass `now`/`At` in. Tests use fixed times.
+- **No network in unit tests.** Fake external services with `httptest.Server`.
+- **Integration tests that need Mongo** use the build tag `integration` and `SFIQ_TEST_MONGO_URI`; they create a random database and drop it on cleanup.
+- **Use `errors.Is`** against exported sentinel errors, never string matching.
+- **Test names describe behavior:** `"cancel blocked when queue disallows"`, not `"test3"`.
+
+### 5.1 Pure unit test (real, in repo) — `server/internal/ticket/ticket_test.go`
+
+```go
+func TestApply(t *testing.T) {
+	base := Ticket{ID: "t1", QueueID: "parts", Status: Waiting, CreatedAt: t0}
+	tests := []struct {
+		name    string
+		from    Status
+		rules   QueueRules
+		cmd     Command
+		want    Status
+		wantErr error
+	}{
+		{"accept waiting", Waiting, QueueRules{}, Command{Action: Accept, ActorID: "u1"}, Accepted, nil},
+		{"complete needs result", Started, QueueRules{ResultRequired: true}, Command{Action: Complete}, Started, ErrResultRequired},
+		{"terminal is final", Completed, QueueRules{CancelAllowed: true}, Command{Action: Cancel}, Completed, ErrInvalidTransition},
+		// ...
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := base
+			in.Status = tc.from
+			got, err := Apply(in, tc.rules, tc.cmd)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if got.Status != tc.want {
+				t.Fatalf("status = %s, want %s", got.Status, tc.want)
+			}
+		})
+	}
+}
+```
+
+### 5.2 Time-dependent logic — inject the clock (`server/internal/auth/code_test.go`)
+
+```go
+now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+code, ch, _ := NewCode("a@busseinc.com", now)
+if err := Verify(&ch, code, now.Add(CodeTTL+time.Second)); !errors.Is(err, ErrExpired) {
+	t.Fatalf("expired: %v", err)
+}
+```
+
+Escalation (1.9) must follow the same pattern: `escalation.Evaluate(tickets, queue, shifts, now) []Event`.
+
+### 5.3 External HTTP API — fake it with `httptest` (pattern for Govee 1.10, Teams 1.12)
+
+```go
+func TestGoveeSetColor(t *testing.T) {
+	var got struct{ Device, Model string }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Govee-API-Key") != "test-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := govee.New("test-key", govee.WithBaseURL(srv.URL))
+	if err := c.SetColor(ctx, "AA:BB", "H6008", govee.Red); err != nil {
+		t.Fatal(err)
+	}
+	// assert got.Device == "AA:BB" ...
+}
+```
+
+Also test: a `429` response triggers backoff, and a second identical `SetColor` within the window is **not sent** (on-change only).
+*Exact Govee request JSON must be checked against the current Govee Developer API docs before implementing — don't guess field names.*
+
+### 5.4 HTTP handler — Fiber `app.Test` (pattern; Fiber not yet vendored, see 1.3)
+
+```go
+func TestCreateTicket_RequiresReason(t *testing.T) {
+	app := httpapi.New(httpapi.Deps{Store: fakestore.New(), Now: fixedNow})
+	body := strings.NewReader(`{"stationId":"cnv1","queueId":"qc"}`) // qc has reasonRequired
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tickets", body)
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(kioskCookie(t, "cnv1"))
+
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+```
+
+Handlers depend on **interfaces** (`Store`, `Mailer`, `Notifier`, `Andons`), so tests pass in-memory fakes (`internal/store/fakestore`).
+
+### 5.5 Mongo integration test (build tag)
+
+```go
+//go:build integration
+
+func TestTicketStore_RoundTrip(t *testing.T) {
+	uri := os.Getenv("SFIQ_TEST_MONGO_URI") // e.g. mongodb://localhost:27017
+	if uri == "" {
+		t.Skip("SFIQ_TEST_MONGO_URI not set")
+	}
+	db := storetest.NewDB(t, uri) // random db name, dropped in t.Cleanup
+	s := store.New(db)
+	// insert, read back, assert indexes exist ...
+}
+```
+
+Run: `docker run -d -p 27017:27017 mongo:7 && SFIQ_TEST_MONGO_URI=mongodb://localhost:27017 go test -tags integration ./...`
+
+### 5.6 Web (Grok) — Vitest for components, Playwright for flows
+
+```ts
+// web/components/queue-button.test.tsx
+import { render, screen, fireEvent } from "@testing-library/react";
+import { QueueButton } from "./queue-button";
+
+test("asks for a reason when the queue requires one", () => {
+  const onSubmit = vi.fn();
+  render(<QueueButton queue={{ id: "qc", name: "QC Request", reasonRequired: true, reasons: ["Missing labels"] }} onSubmit={onSubmit} />);
+  fireEvent.click(screen.getByRole("button", { name: /qc request/i }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByText(/missing labels/i)).toBeInTheDocument();
+});
+```
+
+```ts
+// web/e2e/kiosk.spec.ts — runs against server with a seeded test DB
+test("kiosk raises a parts request and sees it accepted", async ({ page, request }) => {
+  await page.goto("/kiosk?pair=TEST_TOKEN");
+  await page.getByRole("button", { name: "Parts Request" }).click();
+  await page.getByRole("button", { name: "Missing parts" }).click();
+  await expect(page.getByText("Waiting")).toBeVisible();
+  // responder accepts via API, kiosk updates over SSE
+  await request.post(`/api/v1/tickets/${id}/actions`, { data: { action: "accept" } });
+  await expect(page.getByText(/Accepted/)).toBeVisible();
+});
+```
+
+### Definition of done (any task)
+- Tests per §5 written and passing; `go vet` / lint clean.
+- Task board row set to `REVIEW` or `DONE`.
+- New env vars in `.env.example`; new endpoints in §4.
+- Handoff log entry.
+
+---
+
+## 6. Environment notes
+
+- Go 1.24, Node 22, MongoDB 7.
+- **Claude's sandbox:** cannot download Go modules (proxy.golang.org blocked; skipping checksum verification is not allowed). Jeff or Grok: run this once locally and push `go.mod`/`go.sum`:
+  ```bash
+  cd server && go get github.com/gofiber/fiber/v2@latest go.mongodb.org/mongo-driver/v2@latest && go mod tidy
+  ```
+  Until then, Claude writes stdlib-only packages (domain, Govee client, escalation) that need no third-party modules.
+- Secrets live in `server/.env` (never committed): `MONGO_URI`, `SMTP_*`, `GOVEE_API_KEY`, `SESSION_SECRET`, `ALLOWED_EMAIL_DOMAIN=busseinc.com`.
+
+---
+
+## 7. Handoff log (newest first)
+
+Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 10:00 ET — [CLAUDE] — Created repo scaffold, `docs/SPEC.md`, `tools/sfiq-export` (read-only, Swagger-driven), `server/internal/ticket` and `server/internal/auth` with passing tests, and this NOTES file. Blocked on 1.3 (module download). Next for Claude: 1.9 escalation evaluator and 1.10 Govee client (both stdlib-only). Grok: 2.1 web scaffold can start now against the §4 contract.
+
+---
+
+## 8. Decisions log
+
+| Date | Decision | By |
+|---|---|---|
+| 2026-12-15 | Backend in Go + Fiber (single binary deploy) | Jeff |
+| 2026-12-15 | Login = 6-digit email code, `@busseinc.com` only; kiosk tokens for shared tablets | Jeff |
+| 2026-12-15 | Commit directly to `main`, small and frequent | Jeff |
+| 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
