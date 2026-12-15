@@ -38,6 +38,8 @@ type Store struct {
 	Tickets       Repo[model.Ticket]
 	TicketEvents  Repo[model.TicketEvent]
 	Notifications Repo[model.NotificationLog]
+	Shifts        Repo[model.Shift]
+	Calendars     Repo[model.BreakCalendar]
 	Close         func(context.Context) error
 }
 

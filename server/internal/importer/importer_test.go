@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/model"
 )
 
 func TestSpan(t *testing.T) {
@@ -31,6 +33,8 @@ func TestLoadMinimalExport(t *testing.T) {
 	write(t, dir, "api_Queue_24_History.json", `[{"Station":{"Id":104,"Name":"CNV1"}}]`)
 	write(t, dir, "api_Station.json", `[{"Id":104,"Name":"CNV1"},{"Id":105,"Name":"CNV2"}]`)
 	write(t, dir, "api_Andon.json", `[{"Id":16,"Name":"Decorrugation Room"},{"Id":29,"Name":"Mfg Maintenance"}]`)
+	write(t, dir, "api_Shift.json", `[{"Id":5,"Name":"Second Shift","StartTime":"16:00:00","Duration":"09:00:00","IsActiveMonday":true,"IsActiveSaturday":true}]`)
+	write(t, dir, "api_Calendar.json", `[{"Id":12,"Name":"Hand Labor Breaks","IsActiveMonday":true,"Breaks":[{"Name":"Lunch Break","BreakStartTime":"11:45:00","BreakEndTime":"12:15:00"}]}]`)
 
 	r, err := Load(dir, []string{"jmodell@busseinc.com"}, time.Unix(0, 0))
 	if err != nil {
@@ -48,6 +52,15 @@ func TestLoadMinimalExport(t *testing.T) {
 	}
 	if r.Andons[0].GoveeDevice == "" || r.Andons[0].QueueIDs[0] != "sfiq-q-24" || r.Andons[1].GoveeDevice != "" {
 		t.Fatalf("andons = %+v", r.Andons)
+	}
+	if len(r.Shifts) != 1 || r.Shifts[0].Start != "16:00" || r.Shifts[0].Minutes != 540 || len(r.Shifts[0].Days) != 2 || r.Shifts[0].Days[1] != 6 {
+		t.Fatalf("shifts = %+v", r.Shifts)
+	}
+	if len(r.Calendars) != 1 || r.Calendars[0].Breaks[0] != (model.Break{Name: "Lunch Break", Start: "11:45", End: "12:15"}) {
+		t.Fatalf("calendars = %+v", r.Calendars)
+	}
+	if q.CalendarID != "sfiq-c-12" {
+		t.Fatalf("queue calendar = %q", q.CalendarID)
 	}
 	if len(r.Warnings) != 2 {
 		t.Fatalf("warnings = %v", r.Warnings)

@@ -103,7 +103,7 @@ func NewMemory() *Store {
 		Users: newMem[userT](), Challenges: newMem[challengeT](), Sessions: newMem[sessionT](),
 		Pairings: newMem[pairingT](), Queues: newMem[queueT](), Stations: newMem[stationT](),
 		Andons: newMem[andonT](), Tickets: newMem[ticketT](), TicketEvents: newMem[eventT](),
-		Notifications: newMem[notifT](),
-		Close:         func(context.Context) error { return nil },
+		Notifications: newMem[notifT](), Shifts: newMem[shiftT](), Calendars: newMem[calT](),
+		Close: func(context.Context) error { return nil },
 	}
 }

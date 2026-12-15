@@ -24,6 +24,7 @@ import (
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/notify"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/store"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/ticket"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/workcal"
 )
 
 // Lights drives a physical andon. State is one of model.Andon* constants.
@@ -44,7 +45,8 @@ type Config struct {
 	KioskTTL        time.Duration // paired tablets
 	PublicURL       string        // used in emails
 	CodeResendGap   time.Duration
-	IdleGreen       bool // physical lights show green when clear; default off (as Shop Floor IQ did)
+	IdleGreen       bool           // physical lights show green when clear; default off (as Shop Floor IQ did)
+	Loc             *time.Location // plant time zone for shifts/breaks (nil = UTC)
 }
 
 type App struct {
@@ -415,7 +417,11 @@ func (a *App) Tick(ctx context.Context) error {
 	for _, q := range qs {
 		byID[q.ID] = q
 	}
-	for _, r := range escalation.Evaluate(open, byID, a.now()) {
+	clock, err := a.queueClocks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range escalation.EvaluateWith(open, byID, a.now(), clock) {
 		t := r.Ticket
 		t.UpdatedAt = a.now()
 		if err := a.Store.Tickets.Put(ctx, t); err != nil {
@@ -530,4 +536,59 @@ func (a *App) RunScheduler(ctx context.Context, every time.Duration) {
 			}
 		}
 	}
+}
+
+// queueClocks returns, per queue, a working-time measure: inside a shift and
+// outside the queue's break calendar. With no shifts configured it's wall time.
+func (a *App) queueClocks(ctx context.Context) (func(model.Queue) escalation.Elapsed, error) {
+	shifts, err := a.Store.Shifts.Find(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	cals, err := a.Store.Calendars.Find(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	loc := a.Cfg.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	base := workcal.Calendar{Loc: loc}
+	for _, s := range shifts {
+		start, err := workcal.ParseHHMM(s.Start)
+		if err != nil {
+			slog.Warn("bad shift start", "shift", s.Name, "err", err)
+			continue
+		}
+		base.Shifts = append(base.Shifts, workcal.Shift{Name: s.Name, Days: dayMask(s.Days), Start: start, Duration: s.Minutes})
+	}
+	byID := map[string]workcal.Breaks{}
+	for _, c := range cals {
+		b := workcal.Breaks{Days: dayMask(c.Days)}
+		for _, br := range c.Breaks {
+			st, err1 := workcal.ParseHHMM(br.Start)
+			en, err2 := workcal.ParseHHMM(br.End)
+			if err1 == nil && err2 == nil {
+				b.Windows = append(b.Windows, workcal.Window{Start: st, End: en})
+			}
+		}
+		byID[c.ID] = b
+	}
+	return func(q model.Queue) escalation.Elapsed {
+		cal := base
+		if b, ok := byID[q.CalendarID]; ok {
+			cal.Breaks = []workcal.Breaks{b}
+		}
+		return cal.Worked
+	}, nil
+}
+
+func dayMask(days []int) [7]bool {
+	var m [7]bool
+	for _, d := range days {
+		if d >= 0 && d < 7 {
+			m[d] = true
+		}
+	}
+	return m
 }

@@ -13,4 +13,6 @@ type (
 	ticketT    = model.Ticket
 	eventT     = model.TicketEvent
 	notifT     = model.NotificationLog
+	shiftT     = model.Shift
+	calT       = model.BreakCalendar
 )

@@ -8,7 +8,8 @@
 //	              longer than AssignedWarnAfter
 //	2  escalated — open longer than AutoEscalateAfter (from creation)
 //
-// A zero duration disables that step. Shift/break pausing is Phase 2.
+// A zero duration disables that step. Elapsed time comes from an Elapsed
+// func so callers can count only working time (see internal/workcal).
 package escalation
 
 import (
@@ -20,17 +21,26 @@ import (
 
 func secs(n int) time.Duration { return time.Duration(n) * time.Second }
 
-// Level returns the escalation level t should be at, at time now.
-func Level(t model.Ticket, q model.Queue, now time.Time) int {
+// Elapsed measures time between two instants (wall or working time).
+type Elapsed func(from, to time.Time) time.Duration
+
+// Wall is plain wall-clock time.
+func Wall(from, to time.Time) time.Duration { return to.Sub(from) }
+
+// Level returns the escalation level t should be at, at time now (wall time).
+func Level(t model.Ticket, q model.Queue, now time.Time) int { return LevelWith(t, q, now, Wall) }
+
+// LevelWith is Level with a custom elapsed-time measure.
+func LevelWith(t model.Ticket, q model.Queue, now time.Time, el Elapsed) int {
 	if !t.Open() {
 		return 0
 	}
-	if q.AutoEscalateAfter > 0 && now.Sub(t.CreatedAt) >= secs(q.AutoEscalateAfter) {
+	if q.AutoEscalateAfter > 0 && el(t.CreatedAt, now) >= secs(q.AutoEscalateAfter) {
 		return 2
 	}
 	switch t.Status {
 	case ticket.Waiting:
-		if q.WaitingWarnAfter > 0 && now.Sub(t.CreatedAt) >= secs(q.WaitingWarnAfter) {
+		if q.WaitingWarnAfter > 0 && el(t.CreatedAt, now) >= secs(q.WaitingWarnAfter) {
 			return 1
 		}
 	case ticket.Accepted, ticket.Started:
@@ -38,7 +48,7 @@ func Level(t model.Ticket, q model.Queue, now time.Time) int {
 		if since.IsZero() {
 			since = t.UpdatedAt
 		}
-		if q.AssignedWarnAfter > 0 && now.Sub(since) >= secs(q.AssignedWarnAfter) {
+		if q.AssignedWarnAfter > 0 && el(since, now) >= secs(q.AssignedWarnAfter) {
 			return 1
 		}
 	}
@@ -54,13 +64,18 @@ type Raise struct {
 // Evaluate returns tickets whose level went up. Levels never go down here;
 // a transfer resets them in ticket.Apply.
 func Evaluate(open []model.Ticket, queues map[string]model.Queue, now time.Time) []Raise {
+	return EvaluateWith(open, queues, now, func(model.Queue) Elapsed { return Wall })
+}
+
+// EvaluateWith picks an elapsed-time measure per queue (its calendar).
+func EvaluateWith(open []model.Ticket, queues map[string]model.Queue, now time.Time, clock func(model.Queue) Elapsed) []Raise {
 	var out []Raise
 	for _, t := range open {
 		q, ok := queues[t.QueueID]
 		if !ok {
 			continue
 		}
-		if l := Level(t, q, now); l > t.Level {
+		if l := LevelWith(t, q, now, clock(q)); l > t.Level {
 			from := t.Level
 			t.Level = l
 			out = append(out, Raise{Ticket: t, From: from})

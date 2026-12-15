@@ -44,12 +44,19 @@ var QueuesByAndon = map[int][]int{
 	29: {33, 34}, // MFG + TOWEL maintenance
 }
 
+// DefaultQueueCalendar is the break calendar given to imported queues so
+// escalation clocks pause for plant breaks (SFIQ had no per-queue calendar).
+// 12 = "Hand Labor Breaks" (morning, lunch, afternoon, 2nd-shift breaks).
+const DefaultQueueCalendar = 12
+
 type Result struct {
-	Users    []model.User
-	Queues   []model.Queue
-	Stations []model.Station
-	Andons   []model.Andon
-	Warnings []string
+	Shifts    []model.Shift
+	Calendars []model.BreakCalendar
+	Users     []model.User
+	Queues    []model.Queue
+	Stations  []model.Station
+	Andons    []model.Andon
+	Warnings  []string
 }
 
 func ID(kind string, sfiq any) string { return fmt.Sprintf("sfiq-%s-%v", kind, sfiq) }
@@ -143,7 +150,8 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 			MultipleAllowed: q.IsMultipleAllowed, CancelAllowed: q.IsCancelAllowed,
 			WaitingWarnAfter: span(q.QueuedWarningDuration), AssignedWarnAfter: span(q.AssignedWarningDuration),
 			AutoEscalateAfter: span(q.AutoRejectDuration), DepthThreshold: q.DepthThreshold,
-			CreatedAt: now, UpdatedAt: now,
+			CalendarID: ID("c", DefaultQueueCalendar),
+			CreatedAt:  now, UpdatedAt: now,
 		})
 		// which stations have used this queue
 		var hist []sfHistory
@@ -210,7 +218,73 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 		}
 		r.Andons = append(r.Andons, an)
 	}
+	if err := loadCalendars(dir, &r, now); err != nil {
+		r.Warnings = append(r.Warnings, "shifts/calendars not imported: "+err.Error())
+	}
 	return r, nil
+}
+
+type sfDays struct {
+	IsActiveSunday, IsActiveMonday, IsActiveTuesday, IsActiveWednesday, IsActiveThursday, IsActiveFriday, IsActiveSaturday bool
+}
+
+func (d sfDays) list() []int {
+	var out []int
+	for i, on := range []bool{d.IsActiveSunday, d.IsActiveMonday, d.IsActiveTuesday, d.IsActiveWednesday, d.IsActiveThursday, d.IsActiveFriday, d.IsActiveSaturday} {
+		if on {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func hhmm(s string) string {
+	p := strings.Split(strings.SplitN(s, ".", 2)[len(strings.SplitN(s, ".", 2))-1], ":")
+	if strings.Count(s, ":") == 2 && strings.Index(s, ".") > 0 && strings.Index(s, ".") < strings.Index(s, ":") {
+		p = strings.Split(s[strings.Index(s, ".")+1:], ":")
+	}
+	if len(p) < 2 {
+		return s
+	}
+	return p[0] + ":" + p[1]
+}
+
+func loadCalendars(dir string, r *Result, now time.Time) error {
+	var shifts []struct {
+		ID        int `json:"Id"`
+		Name      string
+		StartTime string
+		Duration  string
+		sfDays
+	}
+	if err := readJSON(dir, "api_Shift.json", &shifts); err != nil {
+		return err
+	}
+	for _, s := range shifts {
+		r.Shifts = append(r.Shifts, model.Shift{ID: ID("sh", s.ID), Name: strings.TrimSpace(s.Name), Days: s.list(),
+			Start: hhmm(s.StartTime), Minutes: span(s.Duration) / 60, SfiqID: strconv.Itoa(s.ID), CreatedAt: now, UpdatedAt: now})
+	}
+	var cals []struct {
+		ID     int `json:"Id"`
+		Name   string
+		Breaks []struct {
+			Name                         string
+			BreakStartTime, BreakEndTime string
+		}
+		sfDays
+	}
+	if err := readJSON(dir, "api_Calendar.json", &cals); err != nil {
+		return err
+	}
+	for _, c := range cals {
+		bc := model.BreakCalendar{ID: ID("c", c.ID), Name: strings.TrimSpace(c.Name), Days: c.list(), Breaks: []model.Break{},
+			SfiqID: strconv.Itoa(c.ID), CreatedAt: now, UpdatedAt: now}
+		for _, b := range c.Breaks {
+			bc.Breaks = append(bc.Breaks, model.Break{Name: strings.TrimSpace(b.Name), Start: hhmm(b.BreakStartTime), End: hhmm(b.BreakEndTime)})
+		}
+		r.Calendars = append(r.Calendars, bc)
+	}
+	return nil
 }
 
 func readJSON(dir, name string, v any) error {

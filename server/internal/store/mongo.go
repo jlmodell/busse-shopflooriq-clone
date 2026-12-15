@@ -69,6 +69,7 @@ func NewMongo(ctx context.Context, uri, dbName string) (*Store, error) {
 		Queues: mongoRepo[queueT]{db.Collection("queues")}, Stations: mongoRepo[stationT]{db.Collection("stations")},
 		Andons: mongoRepo[andonT]{db.Collection("andons")}, Tickets: mongoRepo[ticketT]{db.Collection("tickets")},
 		TicketEvents: mongoRepo[eventT]{db.Collection("ticket_events")}, Notifications: mongoRepo[notifT]{db.Collection("notification_log")},
+		Shifts: mongoRepo[shiftT]{db.Collection("shifts")}, Calendars: mongoRepo[calT]{db.Collection("calendars")},
 		Close: cl.Disconnect,
 	}
 	idx := []struct {

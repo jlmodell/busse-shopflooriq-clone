@@ -72,3 +72,12 @@ func TestAndonState(t *testing.T) {
 		t.Fatalf("unrelated = %s", s)
 	}
 }
+
+func TestLevelWithPausedClock(t *testing.T) {
+	// A clock that counts nothing (e.g. everything is break time) never escalates.
+	none := func(_, _ time.Time) time.Duration { return 0 }
+	tk := model.Ticket{Status: ticket.Waiting, CreatedAt: t0}
+	if got := LevelWith(tk, q, t0.Add(10*time.Hour), none); got != 0 {
+		t.Fatalf("level = %d, want 0 when no working time passed", got)
+	}
+}

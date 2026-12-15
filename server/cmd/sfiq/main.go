@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // plant time zone works on minimal VMs / Windows
 
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/app"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/govee"
@@ -90,6 +91,7 @@ func serve(mem bool, seed string) error {
 			PublicURL:       strings.TrimRight(env("PUBLIC_URL", "http://localhost:3000"), "/"),
 			CodeResendGap:   30 * time.Second,
 			IdleGreen:       os.Getenv("ANDON_IDLE_GREEN") == "true",
+			Loc:             mustLoc(env("PLANT_TZ", "America/New_York")),
 		},
 		Store: st, Mail: mailer, Hub: hub.New(), Lights: lights, Ops: ops, Now: time.Now,
 	}
@@ -115,13 +117,19 @@ func runImport(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("queues %d, stations %d, andons %d, users %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users))
+	fmt.Printf("queues %d, stations %d, andons %d, users %d, shifts %d, break calendars %d\n", len(r.Queues), len(r.Stations), len(r.Andons), len(r.Users), len(r.Shifts), len(r.Calendars))
 	for _, w := range r.Warnings {
 		fmt.Println("warning:", w)
 	}
 	if *dry {
 		for _, q := range r.Queues {
 			fmt.Printf("  queue %-36s warn %4ds/%4ds  escalate %5ds  notify %v\n", q.Name, q.WaitingWarnAfter, q.AssignedWarnAfter, q.AutoEscalateAfter, q.Notify["0"])
+		}
+		for _, sh := range r.Shifts {
+			fmt.Printf("  shift %-14s %s +%dm days %v\n", sh.Name, sh.Start, sh.Minutes, sh.Days)
+		}
+		for _, c := range r.Calendars {
+			fmt.Printf("  breaks %-20s %v\n", c.Name, c.Breaks)
 		}
 		for _, a := range r.Andons {
 			fmt.Printf("  andon %-22s %-24s queues %v\n", a.Name, a.GoveeDevice, a.QueueIDs)
@@ -152,7 +160,26 @@ func importInto(ctx context.Context, st *store.Store, dir string) error {
 
 // writeImport upserts imported config. Imported values overwrite admin edits
 // for the same ids (MVP); users already in the DB keep their id.
+func mustLoc(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		slog.Error("bad PLANT_TZ, using UTC", "tz", name, "err", err)
+		return time.UTC
+	}
+	return loc
+}
+
 func writeImport(ctx context.Context, st *store.Store, r importer.Result) error {
+	for _, x := range r.Shifts {
+		if err := st.Shifts.Put(ctx, x); err != nil {
+			return err
+		}
+	}
+	for _, x := range r.Calendars {
+		if err := st.Calendars.Put(ctx, x); err != nil {
+			return err
+		}
+	}
 	for _, q := range r.Queues {
 		if err := st.Queues.Put(ctx, q); err != nil {
 			return err

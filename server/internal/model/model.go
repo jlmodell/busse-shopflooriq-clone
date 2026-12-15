@@ -96,6 +96,7 @@ type Queue struct {
 	DepthThreshold    int                 `json:"depthThreshold" bson:"depthThreshold"`
 	Escalation        []any               `json:"escalation" bson:"escalation"`
 	OnlineUserIDs     []string            `json:"onlineUserIds" bson:"onlineUserIds"`
+	CalendarID        string              `json:"calendarId" bson:"calendarId"` // break calendar; "" = shifts only
 	SfiqID            string              `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
 	CreatedAt         time.Time           `json:"createdAt" bson:"createdAt"`
 	UpdatedAt         time.Time           `json:"updatedAt" bson:"updatedAt"`
@@ -174,3 +175,36 @@ type NotificationLog struct {
 }
 
 func (n NotificationLog) GetID() string { return n.ID }
+
+// Shift is a plant shift. Escalation clocks only run inside shifts.
+type Shift struct {
+	ID        string    `json:"id" bson:"_id"`
+	Name      string    `json:"name" bson:"name"`
+	Days      []int     `json:"days" bson:"days"`   // 0=Sunday..6=Saturday
+	Start     string    `json:"start" bson:"start"` // "06:30"
+	Minutes   int       `json:"minutes" bson:"minutes"`
+	SfiqID    string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (s Shift) GetID() string { return s.ID }
+
+type Break struct {
+	Name  string `json:"name" bson:"name"`
+	Start string `json:"start" bson:"start"` // "11:45"
+	End   string `json:"end" bson:"end"`     // "12:15"
+}
+
+// BreakCalendar is a named set of daily breaks (Hand Labor, Machines, ...).
+type BreakCalendar struct {
+	ID        string    `json:"id" bson:"_id"`
+	Name      string    `json:"name" bson:"name"`
+	Days      []int     `json:"days" bson:"days"`
+	Breaks    []Break   `json:"breaks" bson:"breaks"`
+	SfiqID    string    `json:"sfiqId,omitempty" bson:"sfiqId,omitempty"`
+	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (c BreakCalendar) GetID() string { return c.ID }

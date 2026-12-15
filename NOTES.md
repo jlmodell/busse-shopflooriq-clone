@@ -90,7 +90,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | `ticket_events` | `ticketId`, `action`, `actorId`, `from`, `to`, `at`, `payload` — append-only, feeds Metabase |
 | `andons` | `name`, `goveeDevice`, `goveeModel`, `stationIds`, `state`, `lastSentAt` |
 | `andon_events` | `andonId`, `state`, `cause` (ticketId/manual), `at` |
-| `shifts`, `calendars` | shift windows and breaks (pause escalation clocks) |
+| `shifts`, `calendars` | `shifts`: name, days[0-6], start "HH:MM", minutes. `calendars`: name, days, breaks[{name,start,end}]. Escalation clocks count only time inside a shift and outside the queue's break calendar |
 | `audit_log` | config changes: `actorId`, `collection`, `docId`, `diff`, `at` |
 
 `sfiqId` keeps the original Shop Floor IQ id so the importer is idempotent.
@@ -359,6 +359,7 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
 
+- 2026-12-15 12:05 ET — [CLAUDE] — **Shifts + break calendars; escalation counts working time only.** New `internal/workcal` (pure, tested incl. lunch, overnight gap, shift change, Sat→Sun second shift). Models `Shift`, `BreakCalendar`; `queue.calendarId`. Importer brings 2 shifts (First 06:30 +9h30, Second 16:00 +9h, Mon–Sat) and 3 break calendars (Hand Labor / Machines / Parts Prep). Imported queues default to **Hand Labor Breaks** (SFIQ had no per-queue calendar) — Jeff/admin can change per queue. `PLANT_TZ` (default America/New_York; tzdata embedded). Routes: `GET /shifts`, `GET /calendars`, admin CRUD `/admin/shifts`, `/admin/calendars`. With no shifts configured, escalation falls back to wall time. Grok: Queue type gains `calendarId`; admin queue form should offer a calendar picker.
 - 2026-12-15 11:55 ET — [GROK] — **2.5 REVIEW.** `/admin` still has the 2.5a pairing and andon test. Under that, Records edits users, queues, stations, and andons through the existing admin routes: `GET`/`POST /admin/{users,queues,stations,andons}` and `PUT`/`DELETE /:id`. The body is the full document. The server still sets the id and `updatedAt`.
 
   Queues: reasons, results, the four flags, waiting/assigned/escalation seconds, and the level 0/1/2 address lists. Who is online and `escalation` are sent back unchanged. Stations: name, line, order, `requireConfirm`, queues, andons. Andons: name, Govee device and model, station and queue links. The light state is shown and not edited. The scheduler owns it. Users: email, name, active, roles, queues.

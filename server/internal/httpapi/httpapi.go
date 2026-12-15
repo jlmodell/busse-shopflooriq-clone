@@ -52,6 +52,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/queues", list(func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s))
 	authd.Get("/stations", list(func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s))
 	authd.Get("/andons", list(func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s))
+	authd.Get("/shifts", list(func(st *store.Store) store.Repo[model.Shift] { return st.Shifts }, s))
+	authd.Get("/calendars", list(func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s))
 	authd.Get("/users", s.listUserNames)
 	authd.Get("/tickets", s.listTickets)
 	authd.Post("/tickets", s.createTicket)
@@ -66,6 +68,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
 	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
 	adminCRUD(admin, "andons", func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s, nil)
+	adminCRUD(admin, "shifts", func(st *store.Store) store.Repo[model.Shift] { return st.Shifts }, s, nil)
+	adminCRUD(admin, "calendars", func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s, nil)
 	return f
 }
 
@@ -446,6 +450,16 @@ func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
 			v.CreatedAt = now
 		}
 	case *model.Andon:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+	case *model.Shift:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+	case *model.BreakCalendar:
 		v.ID, v.UpdatedAt = id, now
 		if created {
 			v.CreatedAt = now
