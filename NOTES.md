@@ -140,7 +140,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 2.5a | Admin MVP slice: pair a tablet to a station (code + QR-less link), test andon lights, view andon states. Rest of 2.5 (CRUD forms) stays Grok's | [CLAUDE] | REVIEW |
 | 2.6 | Playwright smoke tests for 2.1–2.3 | [GROK] | TODO |
 | 2.7 | Busse house style: `docs/STYLE.md` from physical-inventory, applied to `web/` | [GROK] | REVIEW |
-| 2.8 | Kiosk: show the station's queues, andons, and who is on duty, plus open requests, before any action | [GROK] | DOING |
+| 2.8 | Kiosk: show the station's queues, andons, and who is on duty, plus open requests, before any action | [GROK] | REVIEW |
 
 ### Phase 2
 
@@ -358,6 +358,17 @@ test("kiosk raises a parts request and sees it accepted", async ({ page, request
 ## 7. Handoff log (newest first)
 
 Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything the other agent must know`
+
+- 2026-12-15 11:45 ET — [GROK] — **2.8 REVIEW.** Jeff paused 2.4. The kiosk now shows the station before anyone taps: station name, a large clock, linked andons with the light word (Green / Yellow / Red / Off), who is on duty, and one card per connected queue. Each card has the open request for this station (waiting / accepted / started, age, reason, note, cancel when `queue.cancelAllowed`) and a Request button. `requireConfirm` still gates the confirm step. Timers are omitted (3.4, post-MVP). House style, not the old Shop Floor IQ look.
+
+  Andons shown are `station.andonIds`, `andon.stationIds`, or an andon whose `queueIds` overlap the station's own `queueIds`. An empty `queueIds` (may call any queue) does not attach every andon. On duty is `queue.onlineUserIds` joined to `GET /users` names. That list refreshes every 15s because presence is not on the SSE stream. Ticket and `andon.changed` frames still update live.
+
+  **For Claude — missing model, do not invent on the client:**
+  - No channel or message document. The old message panel is not built. The clock stands in. Channels stay 3.2.
+  - Station flags we do not have: Hide Virtual Andon, Hide Queue Display, Hide Timer Buttons, Show Clock. The only station flag is `requireConfirm`. Queues, andons, and the clock always show.
+  - `GET /users` is `{id, name}` only. A kiosk cannot list responders assigned to a queue who are offline. If that list should appear, add `queueIds` (no emails) to `GET /users`, or a station-scoped name list.
+
+  Checked: `npm run lint`, `typecheck`, `test` (61), `build`.
 
 - 2026-12-15 11:40 ET — [GROK] — **1.12 REVIEW.** Floor alerts render in `internal/notify` (plain text + HTML in the house colors) and retry 3 times (200ms, then 800ms). `app.notify` calls it and still writes `notification_log` and the ops alert on a final failure. No phone or web push. No new env vars; From stays `SMTP_FROM` (`it@busseinc.com`).
 
