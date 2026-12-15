@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminDelete, adminSave, errorMessage } from "@/lib/api/client";
-import { clock, dayNumbers, formatBreaks, lines, parseBreaks, seconds, toggleId, unlines } from "@/lib/admin/forms";
+import { clock, dayNumbers, formatBreaks, lineOptions, lines, parseBreaks, seconds, toggleId, unlines } from "@/lib/admin/forms";
 import type { Andon, BreakCalendar, Channel, Line, Queue, Shift, Station, User } from "@/lib/api/types";
 
 type Kind = "users" | "queues" | "stations" | "andons" | "lines" | "channels" | "shifts" | "calendars";
@@ -463,7 +463,7 @@ export function RecordEditor({
           <QueueFields draft={draft} calendars={calendars} onChange={setDraft} />
         ) : null}
         {draft.kind === "stations" ? (
-          <StationFields draft={draft} queues={queues} andons={andons} onChange={setDraft} />
+          <StationFields draft={draft} queues={queues} andons={andons} lines={lines} onChange={setDraft} />
         ) : null}
         {draft.kind === "andons" ? (
           <AndonFields draft={draft} queues={queues} stations={stations} onChange={setDraft} />
@@ -671,11 +671,12 @@ function CalendarFields({ draft, onChange }: { draft: CalendarDraft; onChange: (
 }
 
 function StationFields({
-  draft, queues, andons, onChange,
+  draft, queues, andons, lines: allLines, onChange,
 }: {
   draft: StationDraft;
   queues: Queue[];
   andons: Andon[];
+  lines: Line[];
   onChange: (draft: StationDraft) => void;
 }) {
   return (
@@ -684,7 +685,16 @@ function StationFields({
         <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
       </Field>
       <Field label="Line">
-        <Input value={draft.lineId} onChange={(event) => onChange({ ...draft, lineId: event.target.value })} />
+        <select
+          value={draft.lineId}
+          onChange={(event) => onChange({ ...draft, lineId: event.target.value })}
+          className="h-12 rounded-[10px] border border-stroke bg-control px-3 text-base text-ink"
+        >
+          <option value="">No line</option>
+          {lineOptions(allLines, draft.lineId).map((option) => (
+            <option key={option.id} value={option.id}>{option.label}</option>
+          ))}
+        </select>
       </Field>
       <Field label="Order">
         <Input inputMode="numeric" value={draft.order} onChange={(event) => onChange({ ...draft, order: event.target.value })} />

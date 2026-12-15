@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { clock, dayNumbers, formatBreaks, lines, parseBreaks, seconds, toggleId, unlines } from "./forms";
+import { clock, dayNumbers, formatBreaks, lineOptions, lines, parseBreaks, seconds, toggleId, unlines } from "./forms";
 
 describe("admin form fields", () => {
   test("splits lines and drops blanks", () => {
@@ -38,5 +38,24 @@ describe("admin form fields", () => {
     });
     expect(parseBreaks("no times")).toEqual({ ok: false, line: "no times" });
     expect(formatBreaks([{ name: "Lunch", start: "11:45", end: "12:15" }])).toBe("Lunch 11:45 12:15");
+  });
+});
+
+describe("station line options", () => {
+  const all = [
+    { id: "sfiq-l-1", name: "Packaging" },
+    { id: "sfiq-l-2", name: "Hand Labor" },
+  ];
+
+  test("lists line names with their ids as values", () => {
+    expect(lineOptions(all, "sfiq-l-2")).toEqual([
+      { id: "sfiq-l-1", label: "Packaging" },
+      { id: "sfiq-l-2", label: "Hand Labor" },
+    ]);
+    expect(lineOptions(all, "")).toHaveLength(2);
+  });
+
+  test("keeps an unknown saved line id, labelled with the id", () => {
+    expect(lineOptions(all, "gone-9")[0]).toEqual({ id: "gone-9", label: "gone-9" });
   });
 });

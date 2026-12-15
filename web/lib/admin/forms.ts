@@ -73,3 +73,18 @@ export function parseBreaks(
 export function formatBreaks(breaks: BreakSpan[] | null | undefined): string {
   return (breaks ?? []).map((item) => `${item.name} ${item.start} ${item.end}`).join("\n");
 }
+
+export type LineOption = { id: string; label: string };
+
+/**
+ * Options for a station's line select. A saved line id that is not in the list
+ * stays selectable, labelled with the id, so it is never silently dropped.
+ */
+export function lineOptions(all: { id: string; name: string }[], current: string): LineOption[] {
+  const options = all.map((line) => ({ id: line.id, label: line.name }));
+  const id = current.trim();
+  if (id !== "" && !options.some((option) => option.id === id)) {
+    options.unshift({ id, label: id });
+  }
+  return options;
+}
