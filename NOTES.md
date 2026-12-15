@@ -156,7 +156,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 3.4 | Timers: analysis done → `docs/TIMERS.md` (per-lot job stopwatches, ~500 lots/month, break-aware). Live timers: server + kiosk panel | [CLAUDE] | REVIEW |
 | 3.5 | Govee LAN API path | [CLAUDE] | TODO |
 | 3.6 | Proxmox deploy: systemd unit, reverse proxy, nightly mongodump | [JEFF]+[CLAUDE] | REVIEW (files ready, Jeff to run on VM) |
-| 3.7 | **Post-MVP.** Windows `.exe` release, like busse-physical-inventory-v2: one double-click program that runs the app on 127.0.0.1 in a WebView2 window, reads a `.env` beside the exe (never bundled), and is built and smoke-tested by a GitHub Actions `windows-latest` job on a `v*` tag, attached to a GitHub release. Approach (Go server serving the Next.js build vs. a separate shell) to be decided when picked up | [GROK] | TODO |
+| 3.7 | **Post-MVP.** Windows `.exe` release, like busse-physical-inventory-v2: one double-click program that runs the app on 127.0.0.1 in a WebView2 window, reads a `.env` beside the exe (never bundled), and is built and smoke-tested by a GitHub Actions `windows-latest` job on a `v*` tag, attached to a GitHub release. Front end only: the exe is a client of the one central Go server (scheduler, escalation, email, Govee must not run per PC), so its `.env` needs just `SFIQ_SERVER_URL`. It must run the Next.js server locally (standalone build) so the `/api/v1` rewrite still works, or the Go server needs CORS. Details when picked up | [GROK] | TODO |
 
 ---
 
