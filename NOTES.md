@@ -519,7 +519,7 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Login = 6-digit email code, `@busseinc.com` only; kiosk tokens for shared tablets | Jeff |
 | 2026-12-15 | Commit directly to `main`, small and frequent | Jeff |
 | 2026-12-15 | Andons call Govee directly, no intermediary | Jeff |
-| 2026-12-15 | Andon colors: clear = **off** (as SFIQ did; `ANDON_IDLE_GREEN=true` shows green), open = yellow, overdue/escalated = red. Virtual andons on screens always show green when clear. | Claude — Jeff to confirm |
+| 2026-12-15 | Andon colors: clear = **off** (as SFIQ did; `ANDON_IDLE_GREEN=true` shows green), open = yellow, overdue/escalated = red. Virtual andons on screens always show green when clear. | Jeff confirmed |
 | 2026-12-15 | Timer lots are **typed**, not scanned: text box + format hint + parsed preview, warn-don't-block on non-matching lots | Jeff |
 | 2026-12-15 | "Not good" timer runs require a reason from a per-timer prefilled list (+ Other / free text) | Jeff |
 | 2026-12-15 | `queue.notify` keys: "0" = new ticket, "1" = overdue warning, "2" = escalated | Claude |
