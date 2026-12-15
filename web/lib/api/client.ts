@@ -265,3 +265,13 @@ export type UserName = { id: string; name: string };
 export async function listUserNames(): Promise<UserName[]> {
   return assertList(await request<unknown>("/users", { expect: "2xx" }), "User");
 }
+
+export type Pairing = { code: string; expiresAt: string; url: string };
+
+/** POST /stations/:id/pair (admin) — one-time code, valid 15 minutes. Added by Claude for 2.5a. */
+export function pairStation(stationId: string): Promise<Pairing> {
+  return request<Pairing>(`/stations/${encodeURIComponent(stationId)}/pair`, {
+    method: "POST",
+    expect: 200,
+  });
+}
