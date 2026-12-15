@@ -22,7 +22,13 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: one-tap accept + status bar + timers box
+### 2026-12-15 — CLAUDE: 3.7 + 4.1 Windows desktop app (one exe)
+- `desktop/` (own Go module, pure Go): WebView2 window with the whole site + tray icon + Windows pop-ups (On my way / Accept / Open board → `/act/<token>?do=`; `?do` only from pop-ups, never emails). Starts with Windows (tray toggle), server address baked in via `SFIQ_SERVER_URL` repo variable, overridable in tray → Server address (`%APPDATA%\BusseShopFloor\config.json`). No `.env`, nothing runs locally.
+- Server: `Authorization: Bearer` accepted; `POST /me/desktop-token` (180-day session), `GET /me/alerts`. Web: `/desktop/link`, login `?next=`.
+- `.github/workflows/desktop.yml`: on `v*` tags builds `BusseShopFloor-x64.exe` + `-x86.exe` on windows-latest, smoke-tests `-version`, attaches to the release with SHA256SUMS.
+- [JEFF] set repo variable SFIQ_SERVER_URL, then tag v0.1.0. Pop-ups say "Windows PowerShell" until we ship an installer/shortcut.
+
+## 2026-12-15 — CLAUDE: one-tap accept + status bar + timers box
 - Alert emails now carry a per-recipient one-tap link (/act/<token>, HMAC, 7 days). GET only shows the page; buttons POST (On my way / Accept / Pass it on). 409 `taken` if someone beat you to it.
 - GET /api/v1/status → working + waiting; `StatusBar` on board and kiosk (TV: Grok, reuse `components/status/status-bar.tsx`).
 - Kiosk: Job timers moved into a box above the queues (card grid).
@@ -167,7 +173,7 @@ All ids are strings (ObjectID hex). All times are UTC `time.Time`. Every documen
 | 3.9 | Email outbox: queue failed sends in Mongo, retry when internet returns, drop stale alerts (docs/OFFLINE.md) | [CLAUDE] | REVIEW |
 | 4.0 | **Comms flows v2** — proposal in `docs/COMMS.md` (ladder rungs, people directory/hunt groups, one-tap accept, who's-working bar, flows as YAML + builder, SMS/voice, Govee color coding). Jeff 14:40: build (1) ladders + hunt groups, (2) flow builder + YAML, (3) one-tap accept + status bar. People data via **spreadsheet upload**. SMS/voice provider: **later**. Lights are only at responder areas → **color = requesting station** | [CLAUDE] | DOING |
 | 4.1 | **Desktop tray notifier** (Jeff: tray .exe, not a browser extension; after one-tap accept + status bar): Go tray app, starts on login, Windows toast notifications with Accept / On my way / Open board, `desktop` ladder channel, per-user device token | [CLAUDE] | TODO (next after 4.0) |
-| 3.7 | **Post-MVP.** Windows `.exe` release, like busse-physical-inventory-v2: one double-click program that opens the app in a WebView2 window, is built and smoke-tested by a GitHub Actions `windows-latest` job on a `v*` tag, attached to a GitHub release. Front end only: the exe is a client of the one central Go server (scheduler, escalation, email, Govee must not run per PC), so it needs only the server address, and **no `.env` file** (Jeff, 2026-12-15): the address is not a secret, so the release build bakes in the production server URL (a GitHub Actions variable, not a secret), and the app has a small "Server address" setting saved in `%APPDATA%` to override it (test server, or if the server moves). No local server of any kind (Jeff, 2026-12-15): the exe is just a WebView2 window that loads the web app from the central deployment (which already serves the pages and proxies `/api/v1`), so nothing runs per PC. Details when picked up | [GROK] | TODO |
+| 3.7 | **Post-MVP.** Windows `.exe` release, like busse-physical-inventory-v2: one double-click program that opens the app in a WebView2 window, is built and smoke-tested by a GitHub Actions `windows-latest` job on a `v*` tag, attached to a GitHub release. Front end only: the exe is a client of the one central Go server (scheduler, escalation, email, Govee must not run per PC), so it needs only the server address, and **no `.env` file** (Jeff, 2026-12-15): the address is not a secret, so the release build bakes in the production server URL (a GitHub Actions variable, not a secret), and the app has a small "Server address" setting saved in `%APPDATA%` to override it (test server, or if the server moves). No local server of any kind (Jeff, 2026-12-15): the exe is just a WebView2 window that loads the web app from the central deployment (which already serves the pages and proxies `/api/v1`), so nothing runs per PC. Details when picked up | [CLAUDE] | REVIEW |
 
 ---
 

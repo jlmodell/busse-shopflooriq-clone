@@ -1144,3 +1144,51 @@ func (a *App) Status(ctx context.Context) (working, waiting []StatusItem, err er
 	})
 	return working, waiting, nil
 }
+
+// DesktopToken creates a 180-day session for the tray app.
+func (a *App) DesktopToken(ctx context.Context, p Principal, ua string) (string, error) {
+	if p.User == nil {
+		return "", ErrForbidden
+	}
+	tok := randomToken()
+	now := a.now()
+	err := a.Store.Sessions.Put(ctx, model.Session{ID: tokenHash(tok), UserID: p.User.ID, ExpiresAt: now.Add(180 * 24 * time.Hour), CreatedAt: now, UserAgent: "desktop: " + ua})
+	return tok, err
+}
+
+// Alert is a waiting request the user has been notified about.
+type Alert struct {
+	StatusItem
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+	ActURL string `json:"actUrl"`
+}
+
+func (a *App) MyAlerts(ctx context.Context, p Principal) ([]Alert, error) {
+	if p.User == nil {
+		return nil, ErrForbidden
+	}
+	_, waiting, err := a.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	me := strings.ToLower(p.User.Email)
+	out := []Alert{}
+	for _, w := range waiting {
+		t, err := a.Store.Tickets.Get(ctx, w.TicketID)
+		if err != nil {
+			continue
+		}
+		hit := false
+		for _, e := range t.Reached {
+			if strings.EqualFold(e, me) {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			out = append(out, Alert{StatusItem: w, Reason: t.Reason, Note: t.Note, ActURL: a.ActLink(t.ID, me)})
+		}
+	}
+	return out, nil
+}

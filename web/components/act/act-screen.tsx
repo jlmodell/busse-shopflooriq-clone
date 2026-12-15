@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BusseLogo } from "@/components/busse-logo";
 import { API_BASE } from "@/lib/api/client";
 import { formatAge } from "@/lib/status/status";
@@ -31,6 +31,7 @@ export function ActScreen({ token }: { token: string }) {
     null,
   );
   const [busy, setBusy] = useState(false);
+  const autoAct = useRef<"accept" | "onmyway" | null>(null);
   const url = `${API_BASE}/act/${encodeURIComponent(token)}`;
 
   useEffect(() => {
@@ -39,6 +40,9 @@ export function ActScreen({ token }: { token: string }) {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.message || "This link doesn't work.");
         setView(j as View);
+        // From a desktop pop-up button (never in emails): act right away.
+        const d = new URLSearchParams(window.location.search).get("do");
+        if (d === "accept" || d === "onmyway") autoAct.current = d;
       })
       .catch((e: Error) =>
         setMsg({

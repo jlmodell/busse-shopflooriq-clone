@@ -48,7 +48,7 @@ export function LoginCodeForm() {
     try {
       await verifyCode(email, code.trim());
       clearLoginEmail();
-      router.push("/");
+      router.push(takeNext());
     } catch (err) {
       setError(errorMessage(err, "That code did not work."));
       setPending(false);
@@ -78,7 +78,11 @@ export function LoginCodeForm() {
   }
 
   if (!email) {
-    return <p className="text-sm text-muted-foreground">Checking the sign-in email…</p>;
+    return (
+      <p className="text-sm text-muted-foreground">
+        Checking the sign-in email…
+      </p>
+    );
   }
 
   return (
@@ -104,7 +108,9 @@ export function LoginCodeForm() {
           {error}
         </p>
       ) : null}
-      {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
+      {notice ? (
+        <p className="text-sm text-muted-foreground">{notice}</p>
+      ) : null}
       <Button type="submit" className="h-12 text-base" disabled={pending}>
         {pending ? "Checking…" : "Sign in"}
       </Button>
@@ -130,4 +136,14 @@ export function LoginCodeForm() {
       </div>
     </form>
   );
+}
+
+/** Where to go after sign-in: a same-site path saved by the login page. */
+function takeNext(): string {
+  try {
+    const n = sessionStorage.getItem("sfiq_next");
+    sessionStorage.removeItem("sfiq_next");
+    if (n && n.startsWith("/") && !n.startsWith("//")) return n;
+  } catch {}
+  return "/";
 }

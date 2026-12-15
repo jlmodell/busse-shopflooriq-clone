@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +13,12 @@ import { saveLoginEmail } from "@/lib/login-email";
 const fieldClass = "h-12 px-3 text-base md:text-base";
 
 export function LoginEmailForm() {
+  useEffect(() => {
+    const n = new URLSearchParams(window.location.search).get("next");
+    try {
+      if (n) sessionStorage.setItem("sfiq_next", n);
+    } catch {}
+  }, []);
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);

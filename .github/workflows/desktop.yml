@@ -1,0 +1,69 @@
+# Builds the Windows desktop app (NOTES 3.7 / 4.1) and attaches it to a
+# GitHub release when a v* tag is pushed. Run by hand (workflow_dispatch) to
+# get the exes as build artifacts without a release.
+#
+# Repo variable (Settings → Secrets and variables → Actions → Variables):
+#   SFIQ_SERVER_URL  e.g. http://shopfloor.busseinc.local  (not a secret)
+name: desktop
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Build x64 and x86
+        env:
+          SERVER: ${{ vars.SFIQ_SERVER_URL }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
+        run: |
+          if (-not $env:SERVER) { $env:SERVER = "http://localhost:3000"; Write-Warning "SFIQ_SERVER_URL not set; using $env:SERVER" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($pair in @(@("amd64","x64"), @("386","x86"))) {
+            $arch, $name = $pair
+            go run github.com/akavel/rsrc@v0.10.2 -ico assets/busse.ico -arch $arch -o "rsrc_windows_$arch.syso"
+            $env:GOOS = "windows"; $env:GOARCH = $arch; $env:CGO_ENABLED = "0"
+            go build -trimpath -ldflags "-s -w -H windowsgui -X main.defaultServer=$env:SERVER -X main.version=$env:VERSION" -o "dist/BusseShopFloor-$name.exe" .
+            if ($LASTEXITCODE) { exit 1 }
+            Remove-Item "rsrc_windows_$arch.syso"
+          }
+          Get-ChildItem dist
+
+      - name: Smoke test
+        run: |
+          foreach ($name in "x64","x86") {
+            $p = Start-Process "dist/BusseShopFloor-$name.exe" -ArgumentList "-version" -Wait -PassThru -RedirectStandardOutput "dist/$name.txt"
+            $out = Get-Content "dist/$name.txt" -Raw
+            Write-Host "$name -> $out"
+            if ($p.ExitCode -ne 0 -or $out -notmatch "Busse Shop Floor") { exit 1 }
+            Remove-Item "dist/$name.txt"
+          }
+          Get-FileHash dist/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BusseShopFloor
+          path: desktop/dist/*
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop/dist/*
+          generate_release_notes: true

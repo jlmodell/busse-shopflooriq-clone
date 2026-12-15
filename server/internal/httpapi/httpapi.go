@@ -77,6 +77,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/calendars", list(func(st *store.Store) store.Repo[model.BreakCalendar] { return st.Calendars }, s))
 	authd.Get("/users", s.listUserNames)
 	authd.Get("/status", s.status)
+	authd.Post("/me/desktop-token", s.desktopToken)
+	authd.Get("/me/alerts", s.myAlerts)
 	authd.Get("/tickets", s.listTickets)
 	authd.Post("/tickets", s.createTicket)
 	authd.Post("/tickets/:id/actions", s.act)
@@ -241,7 +243,11 @@ func principal(c fiber.Ctx) app.Principal {
 }
 
 func (s *Server) requireAuth(c fiber.Ctx) error {
-	p, err := s.App.Authenticate(c.Context(), c.Cookies(CookieName))
+	tok := c.Cookies(CookieName)
+	if h := c.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		tok = strings.TrimPrefix(h, "Bearer ") // desktop app
+	}
+	p, err := s.App.Authenticate(c.Context(), tok)
 	if err != nil {
 		return err
 	}
@@ -1079,4 +1085,23 @@ func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
 		}
 	}
 	return d
+}
+
+// desktopToken (person only) issues a long-lived bearer token for the
+// Windows tray app; it shows up as its own session.
+func (s *Server) desktopToken(c fiber.Ctx) error {
+	tok, err := s.App.DesktopToken(c.Context(), principal(c), c.Get("User-Agent"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"token": tok})
+}
+
+// myAlerts lists open requests waiting on the caller (they've been notified).
+func (s *Server) myAlerts(c fiber.Ctx) error {
+	items, err := s.App.MyAlerts(c.Context(), principal(c))
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"alerts": items})
 }
