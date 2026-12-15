@@ -35,6 +35,7 @@ function queue(over: Partial<Queue> = {}): Queue {
     depthThreshold: 0,
     escalation: [],
     onlineUserIds: [],
+    calendarId: "",
     createdAt: "2026-12-15T15:00:00Z",
     updatedAt: "2026-12-15T15:00:00Z",
     ...over,

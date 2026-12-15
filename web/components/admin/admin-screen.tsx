@@ -9,14 +9,16 @@ import {
   adminList,
   errorMessage,
   listAndons,
+  listCalendars,
   listQueues,
+  listShifts,
   listStations,
   me,
   pairStation,
   testAndon,
   type Pairing,
 } from "@/lib/api/client";
-import { ApiError, type Andon, type Queue, type Station, type User } from "@/lib/api/types";
+import { ApiError, type Andon, type BreakCalendar, type Queue, type Shift, type Station, type User } from "@/lib/api/types";
 
 const DOT: Record<string, string> = {
   green: "bg-saved",
@@ -25,7 +27,14 @@ const DOT: Record<string, string> = {
   off: "bg-sand",
 };
 
-type Loaded = { stations: Station[]; andons: Andon[]; queues: Queue[]; users: User[] };
+type Loaded = {
+  stations: Station[];
+  andons: Andon[];
+  queues: Queue[];
+  users: User[];
+  shifts: Shift[];
+  calendars: BreakCalendar[];
+};
 
 export function AdminScreen() {
   const [data, setData] = useState<Loaded | null>(null);
@@ -36,17 +45,21 @@ export function AdminScreen() {
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = async () => {
-    const [stations, andons, queues, users] = await Promise.all([
+    const [stations, andons, queues, users, shifts, calendars] = await Promise.all([
       listStations(),
       listAndons(),
       listQueues(),
       adminList<User>("users"),
+      listShifts(),
+      listCalendars(),
     ]);
     setData({
       stations: [...stations].sort((a, b) => a.name.localeCompare(b.name)),
       andons: [...andons].sort((a, b) => a.name.localeCompare(b.name)),
       queues,
       users: [...users].sort((a, b) => a.name.localeCompare(b.name)),
+      shifts: [...shifts].sort((a, b) => a.name.localeCompare(b.name)),
+      calendars: [...calendars].sort((a, b) => a.name.localeCompare(b.name)),
     });
   };
 
@@ -175,6 +188,8 @@ export function AdminScreen() {
         queues={data.queues}
         stations={data.stations}
         andons={data.andons}
+        shifts={data.shifts}
+        calendars={data.calendars}
         onSaved={load}
       />
     </Frame>

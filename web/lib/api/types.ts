@@ -84,6 +84,8 @@ export type Ticket = {
   acceptedAt?: string;
   closedAt?: string;
   level: number;
+  /** "sfiq" on imported history. Live tickets omit it. */
+  source?: string;
 };
 
 /**
@@ -172,6 +174,8 @@ export type Queue = {
   depthThreshold: number;
   escalation: unknown[];
   onlineUserIds: string[];
+  /** Break calendar. Empty means plant shifts only. */
+  calendarId: string;
   sfiqId?: string;
   createdAt: string;
   updatedAt: string;
@@ -204,12 +208,42 @@ export type Andon = {
   updatedAt: string;
 };
 
+/** Plant shift. Days are 0=Sunday through 6=Saturday. `start` is "HH:MM". */
+export type Shift = {
+  id: string;
+  name: string;
+  days: number[];
+  start: string;
+  minutes: number;
+  sfiqId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type BreakSpan = {
+  name: string;
+  start: string;
+  end: string;
+};
+
+/** Named set of daily breaks. A queue points at one with `calendarId`. */
+export type BreakCalendar = {
+  id: string;
+  name: string;
+  days: number[];
+  breaks: BreakSpan[];
+  sfiqId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export const ADMIN_RESOURCES = [
   "users",
   "queues",
   "stations",
   "andons",
   "shifts",
+  "calendars",
 ] as const;
 
 export type AdminResource = (typeof ADMIN_RESOURCES)[number];

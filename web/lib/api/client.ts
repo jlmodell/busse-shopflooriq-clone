@@ -4,9 +4,11 @@ import {
   isUser,
   type AdminResource,
   type Andon,
+  type BreakCalendar,
   type CreateTicketBody,
   type Me,
   type Queue,
+  type Shift,
   type Station,
   type Ticket,
   type TicketCommand,
@@ -186,6 +188,16 @@ export async function listAndons(): Promise<Andon[]> {
   return assertList(await request<unknown>("/andons", { expect: "2xx" }), "Andon");
 }
 
+/** GET /shifts — plant shifts. Any signed-in person. */
+export async function listShifts(): Promise<Shift[]> {
+  return assertList(await request<unknown>("/shifts", { expect: "2xx" }), "Shift");
+}
+
+/** GET /calendars — break calendars. Any signed-in person. */
+export async function listCalendars(): Promise<BreakCalendar[]> {
+  return assertList(await request<unknown>("/calendars", { expect: "2xx" }), "Calendar");
+}
+
 /** POST /auth/kiosk — redeems a one-time pairing code and sets `sfiq_session`. */
 export async function redeemKiosk(code: string): Promise<{ stationId: string }> {
   const body = await request<unknown>("/auth/kiosk", {
@@ -252,15 +264,14 @@ export function streamUrl(filter: { station?: string; queue?: string } = {}): st
 
 /**
  * Admin collection path. The server implements GET/POST on the collection and
- * GET/PUT/DELETE on `/:id` for users, queues, stations, and andons. Shifts are
- * named in §4 but not implemented.
+ * GET/PUT/DELETE on `/:id` for users, queues, stations, andons, shifts, and calendars.
  */
 export function adminPath(resource: AdminResource, id?: string): string {
   const base = `${API_BASE}/admin/${resource}`;
   return id ? `${base}/${encodeURIComponent(id)}` : base;
 }
 
-export type AdminRecord = Exclude<AdminResource, "shifts">;
+export type AdminRecord = AdminResource;
 
 export async function adminList<T>(resource: AdminRecord): Promise<T[]> {
   return assertList(await request<unknown>(`/admin/${resource}`, { expect: "2xx" }), resource);

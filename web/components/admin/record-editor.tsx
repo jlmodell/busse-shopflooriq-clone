@@ -5,10 +5,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminDelete, adminSave, errorMessage } from "@/lib/api/client";
-import { lines, seconds, toggleId, unlines } from "@/lib/admin/forms";
-import type { Andon, Queue, Station, User } from "@/lib/api/types";
+import { clock, dayNumbers, formatBreaks, lines, parseBreaks, seconds, toggleId, unlines } from "@/lib/admin/forms";
+import type { Andon, BreakCalendar, Queue, Shift, Station, User } from "@/lib/api/types";
 
-type Kind = "users" | "queues" | "stations" | "andons";
+type Kind = "users" | "queues" | "stations" | "andons" | "shifts" | "calendars";
+
+const WEEK = [
+  { id: "0", name: "Sunday" },
+  { id: "1", name: "Monday" },
+  { id: "2", name: "Tuesday" },
+  { id: "3", name: "Wednesday" },
+  { id: "4", name: "Thursday" },
+  { id: "5", name: "Friday" },
+  { id: "6", name: "Saturday" },
+];
 
 type UserDraft = {
   kind: "users";
@@ -41,6 +51,28 @@ type QueueDraft = {
   notify2: string;
   onlineUserIds: string[];
   escalation: unknown[];
+  calendarId: string;
+  createdAt: string;
+  sfiqId: string;
+};
+
+type ShiftDraft = {
+  kind: "shifts";
+  id: string;
+  name: string;
+  days: string[];
+  start: string;
+  minutes: string;
+  createdAt: string;
+  sfiqId: string;
+};
+
+type CalendarDraft = {
+  kind: "calendars";
+  id: string;
+  name: string;
+  days: string[];
+  breaks: string;
   createdAt: string;
   sfiqId: string;
 };
@@ -72,7 +104,7 @@ type AndonDraft = {
   sfiqId: string;
 };
 
-type Draft = UserDraft | QueueDraft | StationDraft | AndonDraft;
+type Draft = UserDraft | QueueDraft | StationDraft | AndonDraft | ShiftDraft | CalendarDraft;
 
 const ROLES = ["admin", "supervisor", "responder"] as const;
 
@@ -85,8 +117,14 @@ function blank(kind: Kind): Draft {
       kind, id: "", name: "", reasons: "", results: "",
       reasonRequired: false, resultRequired: false, multipleAllowed: true, cancelAllowed: true,
       waitingWarnAfter: "0", assignedWarnAfter: "0", autoEscalateAfter: "0", depthThreshold: "0",
-      notify0: "", notify1: "", notify2: "", onlineUserIds: [], escalation: [], createdAt: "", sfiqId: "",
+      notify0: "", notify1: "", notify2: "", onlineUserIds: [], escalation: [], calendarId: "", createdAt: "", sfiqId: "",
     };
+  }
+  if (kind === "shifts") {
+    return { kind, id: "", name: "", days: ["1", "2", "3", "4", "5"], start: "06:30", minutes: "480", createdAt: "", sfiqId: "" };
+  }
+  if (kind === "calendars") {
+    return { kind, id: "", name: "", days: ["1", "2", "3", "4", "5"], breaks: "", createdAt: "", sfiqId: "" };
   }
   if (kind === "stations") {
     return { kind, id: "", name: "", lineId: "", order: "0", requireConfirm: false, queueIds: [], andonIds: [], createdAt: "", sfiqId: "" };
@@ -111,6 +149,7 @@ function fromQueue(queue: Queue): QueueDraft {
     autoEscalateAfter: String(queue.autoEscalateAfter), depthThreshold: String(queue.depthThreshold),
     notify0: unlines(queue.notify?.["0"]), notify1: unlines(queue.notify?.["1"]), notify2: unlines(queue.notify?.["2"]),
     onlineUserIds: queue.onlineUserIds ?? [], escalation: queue.escalation ?? [],
+    calendarId: queue.calendarId ?? "",
     createdAt: queue.createdAt, sfiqId: queue.sfiqId ?? "",
   };
 }
@@ -131,6 +170,20 @@ function fromAndon(andon: Andon): AndonDraft {
   };
 }
 
+function fromShift(shift: Shift): ShiftDraft {
+  return {
+    kind: "shifts", id: shift.id, name: shift.name, days: (shift.days ?? []).map(String),
+    start: shift.start, minutes: String(shift.minutes), createdAt: shift.createdAt ?? "", sfiqId: shift.sfiqId ?? "",
+  };
+}
+
+function fromCalendar(calendar: BreakCalendar): CalendarDraft {
+  return {
+    kind: "calendars", id: calendar.id, name: calendar.name, days: (calendar.days ?? []).map(String),
+    breaks: formatBreaks(calendar.breaks), createdAt: calendar.createdAt ?? "", sfiqId: calendar.sfiqId ?? "",
+  };
+}
+
 function bodyOf(draft: Draft): unknown {
   const sfiqId = draft.sfiqId || undefined;
   const createdAt = draft.createdAt || undefined;
@@ -148,7 +201,21 @@ function bodyOf(draft: Draft): unknown {
       waitingWarnAfter: seconds(draft.waitingWarnAfter), assignedWarnAfter: seconds(draft.assignedWarnAfter),
       autoEscalateAfter: seconds(draft.autoEscalateAfter), depthThreshold: seconds(draft.depthThreshold),
       notify: { "0": lines(draft.notify0), "1": lines(draft.notify1), "2": lines(draft.notify2) },
-      escalation: draft.escalation, onlineUserIds: draft.onlineUserIds, sfiqId, createdAt,
+      escalation: draft.escalation, onlineUserIds: draft.onlineUserIds,
+      calendarId: draft.calendarId, sfiqId, createdAt,
+    };
+  }
+  if (draft.kind === "shifts") {
+    return {
+      id: draft.id, name: draft.name.trim(), days: dayNumbers(draft.days),
+      start: draft.start.trim(), minutes: seconds(draft.minutes), sfiqId, createdAt,
+    };
+  }
+  if (draft.kind === "calendars") {
+    const parsed = parseBreaks(draft.breaks);
+    return {
+      id: draft.id, name: draft.name.trim(), days: dayNumbers(draft.days),
+      breaks: parsed.ok ? parsed.breaks : [], sfiqId, createdAt,
     };
   }
   if (draft.kind === "stations") {
@@ -171,6 +238,20 @@ function problem(draft: Draft): string | null {
   if (draft.kind !== "users" && draft.name.trim() === "") {
     return "Name is required.";
   }
+  if (draft.kind === "shifts") {
+    if (!clock(draft.start)) {
+      return "Start is a 24-hour time, like 06:30.";
+    }
+    if (seconds(draft.minutes) < 1) {
+      return "Length must be at least one minute.";
+    }
+  }
+  if (draft.kind === "calendars") {
+    const parsed = parseBreaks(draft.breaks);
+    if (!parsed.ok) {
+      return `A break needs a name and two times: ${parsed.line}`;
+    }
+  }
   return null;
 }
 
@@ -179,12 +260,16 @@ export function RecordEditor({
   queues,
   stations,
   andons,
+  shifts,
+  calendars,
   onSaved,
 }: {
   users: User[];
   queues: Queue[];
   stations: Station[];
   andons: Andon[];
+  shifts: Shift[];
+  calendars: BreakCalendar[];
   onSaved: () => Promise<void>;
 }) {
   const [kind, setKind] = useState<Kind>("queues");
@@ -244,13 +329,17 @@ export function RecordEditor({
         ? queues.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromQueue(item)) }))
         : kind === "stations"
           ? stations.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromStation(item)) }))
-          : andons.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromAndon(item)) }));
+          : kind === "andons"
+            ? andons.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromAndon(item)) }))
+            : kind === "shifts"
+              ? shifts.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromShift(item)) }))
+              : calendars.map((item) => ({ id: item.id, label: item.name, open: () => setDraft(fromCalendar(item)) }));
 
   return (
     <section className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4">
       <h2 className="text-3xl">Records</h2>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Record type">
-        {(["queues", "stations", "andons", "users"] as const).map((item) => (
+        {(["queues", "stations", "andons", "users", "shifts", "calendars"] as const).map((item) => (
           <button
             key={item}
             type="button"
@@ -291,13 +380,17 @@ export function RecordEditor({
         {draft.kind === "users" ? (
           <UserFields draft={draft} queues={queues} onChange={setDraft} />
         ) : null}
-        {draft.kind === "queues" ? <QueueFields draft={draft} onChange={setDraft} /> : null}
+        {draft.kind === "queues" ? (
+          <QueueFields draft={draft} calendars={calendars} onChange={setDraft} />
+        ) : null}
         {draft.kind === "stations" ? (
           <StationFields draft={draft} queues={queues} andons={andons} onChange={setDraft} />
         ) : null}
         {draft.kind === "andons" ? (
           <AndonFields draft={draft} queues={queues} stations={stations} onChange={setDraft} />
         ) : null}
+        {draft.kind === "shifts" ? <ShiftFields draft={draft} onChange={setDraft} /> : null}
+        {draft.kind === "calendars" ? <CalendarFields draft={draft} onChange={setDraft} /> : null}
         {error ? (
           <p role="alert" className="alert-bad text-base font-semibold">{error}</p>
         ) : null}
@@ -311,7 +404,7 @@ export function RecordEditor({
         </div>
       </form>
       <p className="text-base text-ink-muted">
-        Shifts are not on the server yet. Queue timers here are the warning and escalation seconds, not the job stopwatches.
+        Queue timers here are the warning and escalation seconds, not the job stopwatches. An empty break calendar means the plant shifts only.
       </p>
     </section>
   );
@@ -343,11 +436,33 @@ function UserFields({ draft, queues, onChange }: { draft: UserDraft; queues: Que
   );
 }
 
-function QueueFields({ draft, onChange }: { draft: QueueDraft; onChange: (draft: QueueDraft) => void }) {
+function QueueFields({
+  draft, calendars, onChange,
+}: {
+  draft: QueueDraft;
+  calendars: BreakCalendar[];
+  onChange: (draft: QueueDraft) => void;
+}) {
+  const known = calendars.some((calendar) => calendar.id === draft.calendarId);
   return (
     <>
       <Field label="Name">
         <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Break calendar">
+        <select
+          value={draft.calendarId}
+          onChange={(event) => onChange({ ...draft, calendarId: event.target.value })}
+          className="h-12 rounded-[10px] border border-stroke bg-control px-3 text-base text-ink"
+        >
+          <option value="">Shifts only</option>
+          {draft.calendarId !== "" && !known ? (
+            <option value={draft.calendarId}>{draft.calendarId}</option>
+          ) : null}
+          {calendars.map((calendar) => (
+            <option key={calendar.id} value={calendar.id}>{calendar.name}</option>
+          ))}
+        </select>
       </Field>
       <Field label="Reasons, one per line">
         <Area value={draft.reasons} onChange={(reasons) => onChange({ ...draft, reasons })} />
@@ -377,6 +492,48 @@ function QueueFields({ draft, onChange }: { draft: QueueDraft; onChange: (draft:
       <Field label="Escalated addresses, one per line">
         <Area value={draft.notify2} onChange={(notify2) => onChange({ ...draft, notify2 })} />
       </Field>
+    </>
+  );
+}
+
+function ShiftFields({ draft, onChange }: { draft: ShiftDraft; onChange: (draft: ShiftDraft) => void }) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Start">
+        <Input value={draft.start} onChange={(event) => onChange({ ...draft, start: event.target.value })} placeholder="06:30" />
+      </Field>
+      <Field label="Length, minutes">
+        <Input inputMode="numeric" value={draft.minutes} onChange={(event) => onChange({ ...draft, minutes: event.target.value })} />
+      </Field>
+      <Checks
+        legend="Days"
+        options={WEEK}
+        selected={draft.days}
+        onToggle={(id) => onChange({ ...draft, days: toggleId(draft.days, id) })}
+      />
+    </>
+  );
+}
+
+function CalendarFields({ draft, onChange }: { draft: CalendarDraft; onChange: (draft: CalendarDraft) => void }) {
+  return (
+    <>
+      <Field label="Name">
+        <Input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      </Field>
+      <Checks
+        legend="Days"
+        options={WEEK}
+        selected={draft.days}
+        onToggle={(id) => onChange({ ...draft, days: toggleId(draft.days, id) })}
+      />
+      <Field label="Breaks, one per line">
+        <Area value={draft.breaks} onChange={(breaks) => onChange({ ...draft, breaks })} />
+      </Field>
+      <p className="text-base text-ink-muted">Each line is a name, a start, and an end. Example: Lunch 11:45 12:15</p>
     </>
   );
 }

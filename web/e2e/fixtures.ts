@@ -47,6 +47,7 @@ const queues = [
     depthThreshold: 0,
     escalation: [],
     onlineUserIds: ["u-smoke"],
+    calendarId: "cal-hand",
     createdAt: stamp,
     updatedAt: stamp,
   },
@@ -61,6 +62,29 @@ const andons = [
     stationIds: ["st-pack"],
     queueIds: ["q-parts"],
     state: "yellow",
+    createdAt: stamp,
+    updatedAt: stamp,
+  },
+];
+
+const shifts = [
+  {
+    id: "sh-first",
+    name: "First",
+    days: [1, 2, 3, 4, 5, 6],
+    start: "06:30",
+    minutes: 570,
+    createdAt: stamp,
+    updatedAt: stamp,
+  },
+];
+
+const calendars = [
+  {
+    id: "cal-hand",
+    name: "Hand Labor Breaks",
+    days: [1, 2, 3, 4, 5, 6],
+    breaks: [{ name: "Lunch", start: "11:45", end: "12:15" }],
     createdAt: stamp,
     updatedAt: stamp,
   },
@@ -148,6 +172,14 @@ export async function installApi(page: Page, start: SessionMode): Promise<void> 
     }
     if (method === "GET" && path === "/api/v1/tickets") {
       await send(route, 200, tickets);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/shifts") {
+      await send(route, 200, shifts);
+      return;
+    }
+    if (method === "GET" && path === "/api/v1/calendars") {
+      await send(route, 200, calendars);
       return;
     }
     if (method === "GET" && path === "/api/v1/users") {

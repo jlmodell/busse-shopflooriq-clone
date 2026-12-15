@@ -53,4 +53,21 @@ test("admin shows pairing and the queue record form", async ({ page }) => {
   await page.getByRole("button", { name: "Parts" }).click();
   await expect(page.getByLabel("Name")).toHaveValue("Parts");
   await expect(page.getByLabel("Reasons, one per line")).toHaveValue("Hold\nMissing piece");
+  await expect(page.getByLabel("Break calendar")).toHaveValue("cal-hand");
+});
+
+test("admin opens a shift and a break calendar", async ({ page }) => {
+  await installApi(page, "admin");
+  await page.goto("/admin");
+
+  await page.getByRole("tab", { name: "Shifts" }).click();
+  await page.getByRole("button", { name: "First" }).click();
+  await expect(page.getByLabel("Start")).toHaveValue("06:30");
+  await expect(page.getByLabel("Length, minutes")).toHaveValue("570");
+  await expect(page.getByRole("checkbox", { name: "Monday" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sunday" })).not.toBeChecked();
+
+  await page.getByRole("tab", { name: "Calendars" }).click();
+  await page.getByRole("button", { name: "Hand Labor Breaks" }).click();
+  await expect(page.getByLabel("Breaks, one per line")).toHaveValue("Lunch 11:45 12:15");
 });
