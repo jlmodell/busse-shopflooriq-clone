@@ -33,4 +33,4 @@ This is **labor time per lot** — the data needed for standard-vs-actual labor 
 Open questions for Jeff:
 1. ~~Scan or type?~~ **Answered 2026-12-15: they type it.** → Kiosk shows a large text box with the format hint `ITEM-LOT-QTY` (e.g. `9589R1-2330614-20CS`), upper-cases it, previews the parsed item / lot / qty, and **warns but does not block** when it doesn't match (12% of history doesn't).
 2. ~~Reason on not good?~~ **Answered 2026-12-15: mark it and ask for a reason, with prefilled options** (editable per timer in Admin; "Other" allows free text). Starting list: Damaged packaging · Seal failure · Label wrong or missing · Missing components · Contamination / foreign material · Out of spec (dimensions) · Machine malfunction · Other.
-3. Worked vs wall time: **both are stored on every run** (`workedSeconds`, `wallSeconds`), so this only decides which the screens show. Default: worked time, wall time on hover — change if Jeff prefers.
+3. **Answered 2026-12-15: worked time** is the reported number (screens + reports). `wallSeconds` is still stored for reference.
