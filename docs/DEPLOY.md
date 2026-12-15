@@ -1,4 +1,43 @@
-# Deploying to the Proxmox VM
+# Deploying on-prem (Docker — recommended)
+
+Everything runs on one VM on the floor network: **MongoDB, the Go API, and the web app**, via `compose.yml`. No Atlas, no cloud database. See `docs/OFFLINE.md` for what still touches the internet.
+
+```bash
+# once: Docker Engine + compose plugin on the VM, then
+git clone https://github.com/jlmodell/busse-shopflooriq-clone /srv/sfiq-src
+cd /srv/sfiq-src
+cp server/.env.example server/.env    # fill in SMTP, GOVEE_API_KEY, OPS_WEBHOOK_URL, ADMIN_EMAILS, PUBLIC_URL
+docker compose up -d --build
+
+# load Shop Floor IQ data (export folder copied to the VM; contains personal data, keep out of git)
+docker compose run --rm -v /path/to/export:/export:ro server import -dir /export
+
+# coming from Atlas instead? copy it over once:
+./deploy/migrate-from-atlas.sh 'mongodb+srv://USER:PASS@CLUSTER.mongodb.net' sfiq
+
+# update
+git pull && docker compose up -d --build
+```
+
+- Web on port 3000 (`WEB_PORT` to change); put Caddy/nginx in front for a nice name (section 4 below).
+- MongoDB data lives in the `sfiq_mongo-data` Docker volume; it's bound to `127.0.0.1:27017` only.
+- Backups: `deploy/backup-mongo.sh` nightly via cron, `BACKUP_DIR=/mnt/synology/backups/sfiq`.
+- `MONGO_URI` in `server/.env` is ignored by compose (it points the server at the `mongo` container).
+
+## Local development MongoDB (Windows)
+
+Docker Desktop, then from the repo root:
+
+```powershell
+docker compose -f compose.dev.yml up -d
+```
+
+and in `server\.env`: `MONGO_URI=mongodb://localhost:27017`, `MONGO_DB=sfiq_dev`. Then `.\dev -Restart -Watch -Import` once. To copy what you already loaded into Atlas: `.\scripts\migrate-from-atlas.ps1 -AtlasUri "mongodb+srv://..." -Db sfiq_dev -Dev`.
+
+---
+
+# Alternative: systemd without Docker
+
 
 Target: one Debian/Ubuntu VM (2 vCPU, 2–4 GB RAM) on the floor network. MongoDB on the same VM or your existing Mongo host.
 

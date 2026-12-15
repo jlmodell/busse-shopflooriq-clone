@@ -1,0 +1,16 @@
+# Local development: just MongoDB on localhost:27017 (Windows/Mac Docker Desktop).
+#   docker compose -f compose.dev.yml up -d
+# then in server\.env:  MONGO_URI=mongodb://localhost:27017   MONGO_DB=sfiq_dev
+name: sfiq-dev
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-dev-data:/data/db
+
+volumes:
+  mongo-dev-data:

@@ -1,0 +1,55 @@
+# Everything on-prem: MongoDB, the Go API (scheduler, escalation, Govee, email)
+# and the web app. No cloud database.
+#
+#   docker compose up -d --build          # start / update
+#   docker compose run --rm -v /path/to/export:/export:ro server import -dir /export
+#   docker compose logs -f server
+#
+# Secrets (SMTP, GOVEE_API_KEY, OPS_WEBHOOK_URL, ADMIN_EMAILS, PUBLIC_URL)
+# come from server/.env; MONGO_URI is set here to the local container.
+name: sfiq
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+      - ./backups:/backups
+    # Localhost only: for backups, mongosh, and Metabase on this host.
+    # (Metabase on another host: put a read-only user + firewall rule first.)
+    ports:
+      - "127.0.0.1:27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build: ./server
+    restart: unless-stopped
+    env_file: ./server/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB: ${MONGO_DB:-sfiq}
+      HTTP_ADDR: 0.0.0.0:8080
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      args:
+        SFIQ_SERVER_URL: http://server:8080
+    restart: unless-stopped
+    environment:
+      SFIQ_SERVER_URL: http://server:8080
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      - server
+
+volumes:
+  mongo-data:
