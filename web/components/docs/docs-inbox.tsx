@@ -3,9 +3,16 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
-import { listDocs, progress, stepLabel, who, type Doc } from "@/lib/docs/docs";
+import {
+  isOverdue,
+  listDocs,
+  progress,
+  stepLabel,
+  who,
+  type Doc,
+} from "@/lib/docs/docs";
 import { plantTime } from "@/lib/settings/settings";
-import { Card, StatusPill, maroon } from "./ui";
+import { Card, OverdueBadge, StatusPill, maroon } from "./ui";
 
 const BOXES = [
   { k: "waiting", l: "Waiting on me" },
@@ -72,7 +79,18 @@ export function DocsInbox() {
             >
               <div className="flex flex-wrap items-center gap-3">
                 <StatusPill status={d.status} />
+                {isOverdue(d) ? <OverdueBadge /> : null}
                 <span className="text-lg font-semibold">{d.title}</span>
+                {d.dueAt ? (
+                  <span className="text-sm text-muted-foreground">
+                    due{" "}
+                    {plantTime(d.dueAt, {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </span>
+                ) : null}
                 <span className="ml-auto text-sm text-muted-foreground">
                   {d.routeName} · from {d.createdName} ·{" "}
                   {plantTime(d.createdAt, {
@@ -92,6 +110,11 @@ export function DocsInbox() {
                   />
                 ))}
               </div>
+              {d.status === "changes_requested" ? (
+                <p className="text-sm text-sky-800 dark:text-sky-300">
+                  Back with {d.createdName} for changes
+                </p>
+              ) : null}
               {d.status === "in_review" ? (
                 <p className="text-sm text-muted-foreground">
                   {stepLabel(d, d.step)} — waiting on{" "}

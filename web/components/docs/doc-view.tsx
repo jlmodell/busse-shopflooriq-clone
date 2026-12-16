@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, me } from "@/lib/api/client";
+import { errorMessage, listUserNames, me } from "@/lib/api/client";
 import {
   decide,
   getDoc,
+  isOverdue,
   isWaitingOn,
   progress,
   stepLabel,
@@ -16,7 +17,7 @@ import {
 import { ACCEPT, fileUrl, isImage, prettySize } from "@/lib/files/files";
 import { targetLabel } from "@/lib/flows/flows";
 import { plantTime } from "@/lib/settings/settings";
-import { Card, StatusPill, maroon } from "./ui";
+import { Card, OverdueBadge, StatusPill, maroon } from "./ui";
 
 const VERB: Record<string, string> = {
   approve: "approved",
@@ -25,6 +26,11 @@ const VERB: Record<string, string> = {
   withdraw: "withdrew it",
   escalated: "escalated to",
   reminded: "sent a reminder",
+  return: "sent it back for changes",
+  delegate: "handed it off",
+  resubmit: "resubmitted it",
+  due_soon: "sent a due-tomorrow heads-up",
+  overdue: "sent an overdue notice",
 };
 
 export function DocView({ id }: { id: string }) {
@@ -38,10 +44,16 @@ export function DocView({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [handTo, setHandTo] = useState("");
 
   useEffect(() => {
     me().then(
       (m) => m.user && setUser(m.user),
+      () => undefined,
+    );
+    listUserNames().then(
+      (u) => setPeople([...u].sort((a, b) => a.name.localeCompare(b.name))),
       () => undefined,
     );
     const load = () =>
@@ -77,9 +89,23 @@ export function DocView({ id }: { id: string }) {
         <Card className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <StatusPill status={doc.status} />
+            {isOverdue(doc) ? <OverdueBadge /> : null}
             <h2 className="text-2xl font-semibold">{doc.title}</h2>
           </div>
           <p className="text-sm text-muted-foreground">
+            {doc.dueAt ? (
+              <b className={isOverdue(doc) ? "text-red-700" : ""}>
+                Due{" "}
+                {plantTime(doc.dueAt, {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}{" "}
+                ·{" "}
+              </b>
+            ) : null}
             {doc.routeName} · sent by {doc.createdName} ·{" "}
             {plantTime(doc.createdAt, {
               dateStyle: "medium",
@@ -150,6 +176,31 @@ export function DocView({ id }: { id: string }) {
           <p className="rounded-md bg-red-50 p-2 text-sm text-red-900">{err}</p>
         ) : null}
 
+        {doc.status === "changes_requested" && mine ? (
+          <Card className="flex flex-col gap-3 border-sky-300">
+            <h3 className="font-semibold">Sent back to you for changes</h3>
+            <p className="text-sm text-muted-foreground">
+              Update the files (📎 Add file above), then resubmit. It goes back
+              to {stepLabel(doc, doc.step)}.
+            </p>
+            <textarea
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className={maroon.field}
+              placeholder="What you changed (optional)"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => decide(doc.id, "resubmit", note))}
+              className={`${maroon.btn} self-start`}
+            >
+              Resubmit
+            </button>
+          </Card>
+        ) : null}
+
         <Card className="flex flex-col gap-3">
           <h3 className="font-semibold">
             {myTurn ? "Your decision" : "Comment"}
@@ -161,11 +212,11 @@ export function DocView({ id }: { id: string }) {
             className={maroon.field}
             placeholder={
               myTurn
-                ? "Note (required to reject)"
+                ? "Note (required to reject or send back)"
                 : "Add a comment for the sender and approvers"
             }
           />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {myTurn ? (
               <>
                 <button
@@ -177,6 +228,15 @@ export function DocView({ id }: { id: string }) {
                   className={maroon.btn}
                 >
                   Approve
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !note.trim()}
+                  onClick={() => void run(() => decide(doc.id, "return", note))}
+                  className="rounded-md border border-sky-700 px-4 py-2 font-medium text-sky-800 disabled:opacity-50 dark:text-sky-300"
+                  title="Send it back to the sender to fix, then it comes back to this step"
+                >
+                  Send back for changes
                 </button>
                 <button
                   type="button"
@@ -197,7 +257,8 @@ export function DocView({ id }: { id: string }) {
               Comment
             </button>
             {(mine || user?.roles.includes("admin")) &&
-            doc.status === "in_review" ? (
+            (doc.status === "in_review" ||
+              doc.status === "changes_requested") ? (
               <button
                 type="button"
                 disabled={busy}
@@ -208,6 +269,40 @@ export function DocView({ id }: { id: string }) {
               </button>
             ) : null}
           </div>
+          {myTurn ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#E6C9CE] pt-3 text-sm">
+              <span>Not yours? Hand it to</span>
+              <select
+                value={handTo}
+                onChange={(e) => setHandTo(e.target.value)}
+                className={maroon.field}
+                aria-label="Hand off to"
+              >
+                <option value="">choose a person…</option>
+                {people
+                  .filter((p) => p.id !== user?.id)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !handTo}
+                onClick={() =>
+                  void run(async () => {
+                    const d = await decide(doc.id, "delegate", note, handTo);
+                    setHandTo("");
+                    return d;
+                  })
+                }
+                className={maroon.ghost}
+              >
+                Hand off
+              </button>
+            </div>
+          ) : null}
         </Card>
 
         <Card>
@@ -270,7 +365,9 @@ export function DocView({ id }: { id: string }) {
                 </p>
                 {steps[i] === "current" ? (
                   <p className="text-amber-800 dark:text-amber-300">
-                    Waiting on {doc.waiting.map(who).join(", ")}
+                    {doc.status === "changes_requested"
+                      ? `Back with ${doc.createdName} for changes`
+                      : `Waiting on ${doc.waiting.map(who).join(", ")}`}
                   </p>
                 ) : null}
               </div>

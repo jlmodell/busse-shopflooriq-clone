@@ -1258,11 +1258,12 @@ func (s *Server) decideDoc(c fiber.Ctx) error {
 	var in struct {
 		Decision string `json:"decision"`
 		Note     string `json:"note"`
+		To       string `json:"to"`
 	}
 	if err := c.Bind().JSON(&in); err != nil {
-		return badRequest("body must be JSON {decision, note}")
+		return badRequest("body must be JSON {decision, note, to}")
 	}
-	d, err := s.App.DecideDoc(c.Context(), principal(c), c.Params("id"), in.Decision, in.Note)
+	d, err := s.App.DecideDoc(c.Context(), principal(c), c.Params("id"), in.Decision, in.Note, in.To)
 	if err != nil {
 		return err
 	}

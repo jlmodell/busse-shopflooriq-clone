@@ -22,7 +22,13 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: job timers admin + lot history
+### 2026-12-16 — CLAUDE: document reminders, due dates, send back, hand off, desktop pop-ups
+- Routes: `businessHours` (hold nudges until Mon–Fri 7–17 plant time), `defaultDueDays`; steps: `repeatRemind` (keep reminding every remindMins).
+- Docs: optional due date (17:00 plant time). Heads-up to whoever has it 24h before, then a daily overdue note (sender copied). Status `changes_requested`: approver "Send back for changes" (note required) → sender fixes + **Resubmit** → same step re-asks its approvers. "Hand off" (`delegate`, to = user id or email) swaps the approver on the step. History logs reminders, escalations, due/overdue nudges.
+- `/me/alerts` now includes docs waiting on you (`kind: "doc"`); tray app shows "Approval needed"/"Reminder" pop-ups with Open document / Open inbox. **Needs a new desktop release (v0.1.2)** — older tray versions show doc alerts with request buttons.
+- Positioning (Jeff): this routes and chases work; DocuSign stays the system for ISO-compliant e-signatures. Approvals here are an internal audit trail, not a signature.
+
+## 2026-12-15 — CLAUDE: job timers admin + lot history
 - `/admin/timers`: **Lot history** (search lot/item, timer, station, date range in plant time; summary = lots, median + average worked/wall time, good %; newest 300 shown; CSV of all matches) and **Setup** (name, on/off, stations by line, break calendar, not-good quick picks). Server: `GET /api/v1/timer-runs/history?timer=&station=&q=&from=&to=&limit=&format=csv`; "timers" added to ADMIN_RESOURCES.
 - Imported SFIQ data skews averages (lots left running overnight: avg worked 12h vs median much lower) — median shown first.
 

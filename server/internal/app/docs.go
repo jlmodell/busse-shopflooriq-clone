@@ -27,12 +27,36 @@ const (
 	DocApproved  = "approved"
 	DocRejected  = "rejected"
 	DocWithdrawn = "withdrawn"
+	DocChanges   = "changes_requested" // sent back to the sender; resubmit returns it to the same step
 )
 
 type NewDoc struct {
 	Title   string `json:"title"`
 	Note    string `json:"note"`
 	RouteID string `json:"routeId"`
+	DueDate string `json:"dueDate"` // optional YYYY-MM-DD (plant time; due 17:00 that day)
+}
+
+// dueAt parses a YYYY-MM-DD due date as 17:00 plant time.
+func (a *App) dueAt(v string) (time.Time, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", v, a.loc())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: due date must be YYYY-MM-DD", ErrInvalid)
+	}
+	return t.Add(17 * time.Hour), nil
+}
+
+// businessHours: Mon–Fri 7:00–17:00 plant time.
+func (a *App) businessHours(t time.Time) bool {
+	lt := t.In(a.loc())
+	if lt.Weekday() == time.Saturday || lt.Weekday() == time.Sunday {
+		return false
+	}
+	return lt.Hour() >= 7 && lt.Hour() < 17
 }
 
 func lower(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
@@ -109,8 +133,16 @@ func (a *App) SubmitDoc(ctx context.Context, p Principal, in NewDoc) (model.DocR
 	if !r.Active || len(r.Steps) == 0 {
 		return model.DocRequest{}, fmt.Errorf("%w: that route isn't available", ErrInvalid)
 	}
+	due, err := a.dueAt(in.DueDate)
+	if err != nil {
+		return model.DocRequest{}, err
+	}
 	now := a.now()
+	if !due.IsZero() && due.Before(now) {
+		return model.DocRequest{}, fmt.Errorf("%w: due date is in the past", ErrInvalid)
+	}
 	d := model.DocRequest{
+		DueAt: due, BusinessHrs: r.BusinessHours,
 		ID: model.NewID(), Title: in.Title, Note: strings.TrimSpace(in.Note), RouteID: r.ID, RouteName: r.Name,
 		Steps: r.Steps, Status: DocInReview, Step: -1, Reminded: -1, Escalated: -1,
 		Files: []ticket.FileRef{}, Decisions: []model.DocDecision{}, Waiting: []string{}, Approved: []string{}, Involved: []string{},
@@ -133,6 +165,7 @@ func (a *App) advance(ctx context.Context, d *model.DocRequest) (func(context.Co
 	d.Step++
 	d.StepAt = a.now()
 	d.Approved = []string{}
+	d.Reminded, d.Escalated, d.RemindCount, d.LastRemind = -1, -1, 0, time.Time{}
 	if d.Step >= len(d.Steps) {
 		d.Status, d.ClosedAt, d.Waiting = DocApproved, a.now(), []string{}
 		snap := *d
@@ -174,7 +207,7 @@ func stepLabel(d model.DocRequest, i int) string {
 }
 
 // DecideDoc: approve | reject | comment (comment from anyone who can see it).
-func (a *App) DecideDoc(ctx context.Context, p Principal, id, decision, note string) (model.DocRequest, error) {
+func (a *App) DecideDoc(ctx context.Context, p Principal, id, decision, note, to string) (model.DocRequest, error) {
 	d, err := a.Store.Docs.Get(ctx, id)
 	if err != nil {
 		return d, err
@@ -225,8 +258,68 @@ func (a *App) DecideDoc(ctx context.Context, p Principal, id, decision, note str
 				return d, err
 			}
 		}
+	case "delegate", "return":
+		if d.Status != DocInReview {
+			return d, fmt.Errorf("%w: this document is %s", ErrInvalid, strings.ReplaceAll(d.Status, "_", " "))
+		}
+		if !slices.Contains(d.Waiting, me) {
+			return d, fmt.Errorf("%w: it isn't waiting on you", ErrForbidden)
+		}
+		if decision == "return" {
+			// Send back for changes: the sender fixes it and resubmits to this step.
+			if note == "" {
+				return d, fmt.Errorf("%w: say what needs to change", ErrInvalid)
+			}
+			d.Status, d.Waiting, d.Approved = DocChanges, []string{}, []string{}
+			snap := d
+			send = func(ctx context.Context) {
+				a.docMail(ctx, snap, []string{a.creatorEmail(ctx, snap)}, "Changes needed: "+snap.Title,
+					fmt.Sprintf("%s sent %q back at %s:\n\n%s\n\nMake the changes, then press Resubmit on the document.", p.User.Name, snap.Title, stepLabel(snap, snap.Step), note))
+			}
+			break
+		}
+		// delegate: hand my spot on this step to someone else
+		u, err := a.userByEmail(ctx, strings.TrimSpace(to))
+		if err != nil || !u.Active {
+			return d, fmt.Errorf("%w: pick an active person to hand it to", ErrInvalid)
+		}
+		target := lower(u.Email)
+		if target == me || slices.Contains(d.Waiting, target) {
+			return d, fmt.Errorf("%w: %s is already on this step", ErrInvalid, u.Name)
+		}
+		for i, e := range d.Waiting {
+			if e == me {
+				d.Waiting[i] = target
+			}
+		}
+		if !slices.Contains(d.Involved, target) {
+			d.Involved = append(d.Involved, target)
+		}
+		dec.Note = strings.TrimSpace("to " + u.Name + ". " + note)
+		snap := d
+		send = func(ctx context.Context) {
+			body := fmt.Sprintf("%s handed you %q to review (%s, %s). Sent by %s.", p.User.Name, snap.Title, snap.RouteName, stepLabel(snap, snap.Step), snap.CreatedName)
+			if note != "" {
+				body += "\n\n" + note
+			}
+			a.docMail(ctx, snap, []string{target}, "Approval needed: "+snap.Title, body)
+		}
+	case "resubmit":
+		if d.Status != DocChanges {
+			return d, fmt.Errorf("%w: only a document sent back for changes can be resubmitted", ErrInvalid)
+		}
+		if p.User.ID != d.CreatedBy {
+			return d, ErrForbidden
+		}
+		d.Status = DocInReview
+		d.Decisions = append(d.Decisions, dec)
+		dec.Decision = ""
+		d.Step-- // advance() re-enters the same step and re-asks its approvers
+		if send, err = a.advance(ctx, &d); err != nil {
+			return d, err
+		}
 	default:
-		return d, fmt.Errorf("%w: decision must be approve, reject or comment", ErrInvalid)
+		return d, fmt.Errorf("%w: decision must be approve, reject, return, delegate, comment or resubmit", ErrInvalid)
 	}
 	if dec.Decision != "" {
 		d.Decisions = append(d.Decisions, dec)
@@ -250,7 +343,7 @@ func (a *App) WithdrawDoc(ctx context.Context, p Principal, id, note string) (mo
 	if p.User == nil || (p.User.ID != d.CreatedBy && !p.Has(model.RoleAdmin)) {
 		return d, ErrForbidden
 	}
-	if d.Status != DocInReview {
+	if d.Status != DocInReview && d.Status != DocChanges {
 		return d, fmt.Errorf("%w: already %s", ErrInvalid, d.Status)
 	}
 	now := a.now()
@@ -291,7 +384,7 @@ func (a *App) ListDocs(ctx context.Context, p Principal, box string) ([]model.Do
 		ok := false
 		switch box {
 		case "waiting":
-			ok = d.Status == DocInReview && slices.Contains(d.Waiting, me)
+			ok = (d.Status == DocInReview && slices.Contains(d.Waiting, me)) || (d.Status == DocChanges && d.CreatedBy == p.User.ID)
 		case "mine":
 			ok = d.CreatedBy == p.User.ID
 		case "all":
@@ -340,29 +433,49 @@ func (a *App) AddDocFile(ctx context.Context, p Principal, id, name string, data
 	return d, nil
 }
 
-// TickDocs sends reminders and escalations (called from Tick).
+// TickDocs sends reminders, escalations and due-date nudges (called from Tick).
+// Routes with business hours hold these until Mon–Fri 7:00–17:00 plant time.
 func (a *App) TickDocs(ctx context.Context) {
-	open, err := a.Store.Docs.Find(ctx, store.Filter{"status": {DocInReview}})
+	open, err := a.Store.Docs.Find(ctx, store.Filter{"status": {DocInReview, DocChanges}})
 	if err != nil {
 		slog.Error("docs tick", "err", err)
 		return
 	}
+	now := a.now()
 	var dir *flow.Directory
 	for _, d := range open {
 		if d.Step < 0 || d.Step >= len(d.Steps) {
 			continue
 		}
+		if d.BusinessHrs && !a.businessHours(now) {
+			continue
+		}
 		s := d.Steps[d.Step]
-		age := a.now().Sub(d.StepAt)
+		age := now.Sub(d.StepAt)
 		changed := false
-		if s.RemindMins > 0 && d.Reminded < d.Step && age >= time.Duration(s.RemindMins)*time.Minute {
-			d.Reminded = d.Step
-			d.Decisions = append(d.Decisions, model.DocDecision{Step: d.Step, Decision: "reminded", ByName: "System", At: a.now()})
-			a.docMail(ctx, d, d.Waiting, "[Reminder] Approval needed: "+d.Title,
-				fmt.Sprintf("%q is still waiting on you (%s). Sent by %s.", d.Title, stepLabel(d, d.Step), d.CreatedName))
+		log := func(kind, note string) {
+			d.Decisions = append(d.Decisions, model.DocDecision{Step: d.Step, Decision: kind, ByName: "System", Note: note, At: now})
 			changed = true
 		}
-		if s.EscalateMins > 0 && len(s.EscalateTo) > 0 && d.Escalated < d.Step && age >= time.Duration(s.EscalateMins)*time.Minute {
+		every := time.Duration(s.RemindMins) * time.Minute
+
+		if d.Status == DocInReview && s.RemindMins > 0 {
+			first := d.Reminded < d.Step && age >= every
+			again := s.RepeatRemind && d.Reminded == d.Step && now.Sub(d.LastRemind) >= every
+			if first || again {
+				d.Reminded, d.LastRemind = d.Step, now
+				d.RemindCount++
+				n := ""
+				if d.RemindCount > 1 {
+					n = fmt.Sprintf(" #%d", d.RemindCount)
+				}
+				log("reminded", strings.TrimSpace(n))
+				a.docMail(ctx, d, d.Waiting, "[Reminder"+n+"] Approval needed: "+d.Title,
+					fmt.Sprintf("%q is still waiting on you (%s) — %s so far. Sent by %s.%s", d.Title, stepLabel(d, d.Step), humanDur(age), d.CreatedName, dueLine(d, a)))
+			}
+		}
+
+		if d.Status == DocInReview && s.EscalateMins > 0 && len(s.EscalateTo) > 0 && d.Escalated < d.Step && age >= time.Duration(s.EscalateMins)*time.Minute {
 			if dir == nil {
 				x, err := a.directory(ctx)
 				if err != nil {
@@ -382,17 +495,73 @@ func (a *App) TickDocs(ctx context.Context) {
 				}
 			}
 			d.Escalated = d.Step
-			d.Decisions = append(d.Decisions, model.DocDecision{Step: d.Step, Decision: "escalated", ByName: "System", Note: strings.Join(fresh, ", "), At: a.now()})
+			log("escalated", strings.Join(fresh, ", "))
 			a.docMail(ctx, d, fresh, "[Escalated] Approval needed: "+d.Title,
-				fmt.Sprintf("%q has waited %s at %s. You can approve or reject it.", d.Title, age.Round(time.Minute), stepLabel(d, d.Step)))
-			changed = true
+				fmt.Sprintf("%q has waited %s at %s. You can approve or reject it.%s", d.Title, humanDur(age), stepLabel(d, d.Step), dueLine(d, a)))
 		}
+
+		if !d.DueAt.IsZero() {
+			// who's holding it up: approvers, or the sender when it's back for changes
+			holders := d.Waiting
+			if d.Status == DocChanges {
+				holders = []string{a.creatorEmail(ctx, d)}
+			}
+			switch {
+			case now.Before(d.DueAt) && !d.DueSoonSent && d.DueAt.Sub(now) <= 24*time.Hour:
+				d.DueSoonSent = true
+				log("due_soon", "")
+				a.docMail(ctx, d, holders, "[Due soon] "+d.Title,
+					fmt.Sprintf("%q is due %s and is waiting on you (%s).", d.Title, a.dueText(d.DueAt), stepLabel(d, d.Step)))
+			case !now.Before(d.DueAt) && now.Sub(d.LastOverdue) >= 24*time.Hour:
+				d.LastOverdue = now
+				log("overdue", "")
+				to := append(slices.Clone(holders), a.creatorEmail(ctx, d))
+				a.docMail(ctx, d, slices.Compact(slices.Sorted(slices.Values(to))), "[Overdue] "+d.Title,
+					fmt.Sprintf("%q was due %s and is still at %s, waiting on %s.", d.Title, a.dueText(d.DueAt), stepLabel(d, d.Step), strings.Join(holders, ", ")))
+			}
+		}
+
 		if changed {
-			d.UpdatedAt = a.now()
+			d.UpdatedAt = now
 			_ = a.Store.Docs.Put(ctx, d)
 			a.publishDoc(d)
 		}
 	}
+}
+
+func (a *App) dueText(t time.Time) string {
+	return t.In(a.loc()).Format("Mon Jan 2 at 3:04 PM")
+}
+
+func dueLine(d model.DocRequest, a *App) string {
+	if d.DueAt.IsZero() {
+		return ""
+	}
+	return " Due " + a.dueText(d.DueAt) + "."
+}
+
+func humanDur(d time.Duration) string {
+	h := int(d.Hours())
+	switch {
+	case h >= 48:
+		return fmt.Sprintf("%d days", h/24)
+	case h >= 1:
+		return fmt.Sprintf("%dh %dm", h, int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%dm", int(d.Minutes()))
+}
+
+func (a *App) userByEmail(ctx context.Context, email string) (model.User, error) {
+	us, err := a.Store.Users.Find(ctx, nil)
+	if err != nil {
+		return model.User{}, err
+	}
+	for _, u := range us {
+		if strings.EqualFold(u.Email, email) || u.ID == email { // email or user id
+			return u, nil
+		}
+	}
+	return model.User{}, store.ErrNotFound
 }
 
 func (a *App) creatorEmail(ctx context.Context, d model.DocRequest) string {

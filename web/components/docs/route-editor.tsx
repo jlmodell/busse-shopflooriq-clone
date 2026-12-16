@@ -21,7 +21,16 @@ function blankRoute(): DocRoute {
     name: "",
     description: "",
     active: true,
-    steps: [{ ...blankStep(), label: "Review" }],
+    businessHours: true,
+    defaultDueDays: 0,
+    steps: [
+      {
+        ...blankStep(),
+        label: "Review",
+        remindMins: 24 * 60,
+        repeatRemind: true,
+      },
+    ],
   };
 }
 
@@ -157,6 +166,35 @@ export function RouteEditor() {
                 Available to send
               </label>
             </div>
+            <div className="flex flex-wrap items-center gap-5 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!!draft.businessHours}
+                  onChange={(e) => set({ businessHours: e.target.checked })}
+                />
+                Only nudge during business hours (Mon–Fri 7–5)
+              </label>
+              <label className="flex items-center gap-2">
+                Default due date
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.defaultDueDays || ""}
+                  onChange={(e) =>
+                    set({
+                      defaultDueDays: Math.max(
+                        0,
+                        Math.round(Number(e.target.value)),
+                      ),
+                    })
+                  }
+                  className={`${maroon.field} w-20`}
+                  placeholder="none"
+                />
+                days after sending
+              </label>
+            </div>
             <label className="flex flex-col gap-1 text-sm">
               What it&apos;s for (shown to people sending)
               <input
@@ -268,6 +306,17 @@ export function RouteEditor() {
                     placeholder="—"
                   />
                   hours
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={!!s.repeatRemind}
+                    disabled={!s.remindMins}
+                    onChange={(e) =>
+                      setStep(i, { repeatRemind: e.target.checked })
+                    }
+                  />
+                  and keep reminding at that interval
                 </label>
                 <label className="flex items-center gap-2">
                   Escalate after

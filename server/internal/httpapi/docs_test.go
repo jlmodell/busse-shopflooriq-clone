@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -112,4 +114,90 @@ func TestRunHistory(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.HasPrefix(string(body), "started,completed,timer") || strings.Count(string(body), "\n") != 4 {
 		t.Fatalf("csv %d %s", resp.StatusCode, body)
 	}
+}
+
+func TestDocRemindersDueAndHandOffs(t *testing.T) {
+	e := setup(t) // clock: Tue 2026-12-15 14:00, plant zone UTC in tests
+	ctx := t.Context()
+	for _, u := range []model.User{
+		{ID: "u-qa", Email: "qa@busseinc.com", Name: "QA", Active: true},
+		{ID: "u-qa2", Email: "qa2@busseinc.com", Name: "QA Two", Active: true},
+		{ID: "u-sub", Email: "sub@busseinc.com", Name: "Sub", Active: true},
+	} {
+		_ = e.a.Store.Users.Put(ctx, u)
+	}
+	admin := e.login("jmodell@busseinc.com")
+	_, r1 := e.do("POST", "/api/v1/admin/doc-routes", `{"name":"Questionnaire","active":true,"businessHours":true,"steps":[
+		{"label":"QA","approvers":["user:qa@busseinc.com"],"mode":"any","remindMins":60,"repeatRemind":true}]}`, admin)
+	_, r2 := e.do("POST", "/api/v1/admin/doc-routes", `{"name":"Plain","active":true,"steps":[
+		{"label":"QA","approvers":["user:qa@busseinc.com"],"mode":"any"}]}`, admin)
+	sub, qa, qa2 := e.login("sub@busseinc.com"), e.login("qa@busseinc.com"), e.login("qa2@busseinc.com")
+
+	// repeating reminders, held outside business hours
+	_, a := e.do("POST", "/api/v1/docs", `{"title":"Customer questionnaire","routeId":"`+r1["id"].(string)+`"}`, sub)
+	count := func(id string) int { d, _ := e.a.Store.Docs.Get(ctx, id); return d.RemindCount }
+	e.clock.Add(61 * time.Minute)
+	e.a.TickDocs(ctx)
+	e.clock.Add(61 * time.Minute)
+	e.a.TickDocs(ctx)
+	if n := count(a["id"].(string)); n != 2 {
+		t.Fatalf("reminders %d", n)
+	}
+	e.clock.Add(2 * time.Hour) // 18:02 — after hours
+	e.a.TickDocs(ctx)
+	if n := count(a["id"].(string)); n != 2 {
+		t.Fatalf("reminded after hours: %d", n)
+	}
+
+	// due soon, then overdue (route without business hours)
+	resp, b := e.do("POST", "/api/v1/docs", `{"title":"Supplier survey","routeId":"`+r2["id"].(string)+`","dueDate":"2026-12-16"}`, sub)
+	if resp.StatusCode != 201 {
+		t.Fatalf("submit %d %v", resp.StatusCode, b)
+	}
+	id := b["id"].(string)
+	e.a.TickDocs(ctx)
+	if d, _ := e.a.Store.Docs.Get(ctx, id); !d.DueSoonSent {
+		t.Fatal("no due-soon nudge")
+	}
+	if resp, _ := e.do("POST", "/api/v1/docs", `{"title":"x","routeId":"`+r2["id"].(string)+`","dueDate":"2026-12-01"}`, sub); resp.StatusCode != 400 {
+		t.Fatal("past due date accepted")
+	}
+
+	// QA hands it to QA Two, who sends it back; sender resubmits; QA Two approves
+	resp, b = e.do("POST", "/api/v1/docs/"+id+"/decision", `{"decision":"delegate","to":"qa2@busseinc.com","note":"you know this supplier"}`, qa)
+	if resp.StatusCode != 200 || b["waiting"].([]any)[0] != "qa2@busseinc.com" {
+		t.Fatalf("delegate %d %v", resp.StatusCode, b)
+	}
+	if resp, _ := e.do("POST", "/api/v1/docs/"+id+"/decision", `{"decision":"approve"}`, qa); resp.StatusCode != 403 {
+		t.Fatalf("delegator still approving %d", resp.StatusCode)
+	}
+	_, b = e.do("POST", "/api/v1/docs/"+id+"/decision", `{"decision":"return","note":"section 4 missing"}`, qa2)
+	if b["status"] != "changes_requested" {
+		t.Fatalf("return %v", b)
+	}
+	_, inbox := e.doList("/api/v1/docs?box=waiting", sub)
+	if len(inbox) != 1 {
+		t.Fatalf("sender's waiting box %v", inbox)
+	}
+	e.clock.Add(24 * time.Hour) // past due while back with the sender
+	e.a.TickDocs(ctx)
+	if d, _ := e.a.Store.Docs.Get(ctx, id); d.LastOverdue.IsZero() {
+		t.Fatal("no overdue nudge")
+	}
+	sub, qa = e.login("sub@busseinc.com"), e.login("qa@busseinc.com") // test sessions are short
+	_, b = e.do("POST", "/api/v1/docs/"+id+"/decision", `{"decision":"resubmit","note":"added section 4"}`, sub)
+	if b["status"] != "in_review" || b["step"].(float64) != 0 {
+		t.Fatalf("resubmit %v", b)
+	}
+	_, b = e.do("POST", "/api/v1/docs/"+id+"/decision", `{"decision":"approve"}`, qa)
+	if b["status"] != "approved" {
+		t.Fatalf("approve after resubmit %v", b)
+	}
+}
+
+func (e *env) doList(path, cookie string) (*http.Response, []any) {
+	resp, body := e.raw(path, cookie)
+	var out []any
+	_ = json.Unmarshal(body, &out)
+	return resp, out
 }

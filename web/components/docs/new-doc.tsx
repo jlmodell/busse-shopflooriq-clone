@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { FilePicker } from "@/components/files/file-picker";
 import { errorMessage } from "@/lib/api/client";
 import {
+  dueDateIn,
   listRoutes,
   submitDoc,
   uploadDocFile,
@@ -19,6 +20,7 @@ export function NewDoc() {
   const [routeId, setRouteId] = useState("");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
+  const [due, setDue] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -33,12 +35,15 @@ export function NewDoc() {
     );
   }, []);
   const route = routes?.find((r) => r.id === routeId);
+  useEffect(() => {
+    setDue(route?.defaultDueDays ? dueDateIn(route.defaultDueDays) : "");
+  }, [route]);
 
   async function send() {
     setBusy(true);
     setErr("");
     try {
-      const d = await submitDoc({ title, note, routeId });
+      const d = await submitDoc({ title, note, routeId, dueDate: due });
       for (const f of files) await uploadDocFile(d.id, f);
       router.push(`/docs/${d.id}`);
     } catch (e) {
@@ -92,6 +97,20 @@ export function NewDoc() {
             placeholder="e.g. Deviation — lot 24-1187 seal width"
             required
           />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Due (optional)
+          <input
+            type="date"
+            value={due}
+            min={dueDateIn(0)}
+            onChange={(e) => setDue(e.target.value)}
+            className={`${maroon.field} w-48`}
+          />
+          <span className="text-muted-foreground">
+            Whoever has it gets a heads-up the day before, then a daily overdue
+            note (you&apos;re copied).
+          </span>
         </label>
         <label className="flex flex-col gap-1 text-sm">
           Note to approvers (optional)

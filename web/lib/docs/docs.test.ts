@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { isWaitingOn, progress, stepLabel, who, type Doc } from "./docs";
+import {
+  dueDateIn,
+  isOverdue,
+  isWaitingOn,
+  progress,
+  stepLabel,
+  who,
+  type Doc,
+} from "./docs";
 
 const base = {
   steps: [
@@ -55,4 +63,24 @@ test("isWaitingOn", () => {
   expect(
     isWaitingOn({ ...base, status: "in_review", step: 0 }, undefined),
   ).toBe(false);
+});
+
+test("isOverdue and dueDateIn", () => {
+  const now = new Date("2026-12-16T15:00:00Z");
+  expect(
+    isOverdue(
+      { ...base, status: "in_review", step: 0, dueAt: "2026-12-16T14:00:00Z" },
+      now,
+    ),
+  ).toBe(true);
+  expect(
+    isOverdue(
+      { ...base, status: "approved", step: 0, dueAt: "2026-12-16T14:00:00Z" },
+      now,
+    ),
+  ).toBe(false);
+  expect(isOverdue({ ...base, status: "in_review", step: 0 }, now)).toBe(false);
+  // Fri + 1 day lands on Sat → Monday
+  expect(dueDateIn(1, new Date(2026, 11, 18, 12))).toBe("2026-12-21");
+  expect(dueDateIn(2, new Date(2026, 11, 14, 12))).toBe("2026-12-16");
 });

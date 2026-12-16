@@ -301,6 +301,7 @@ func setStartup(on bool) {
 // ---------- alerts ----------
 
 type alert struct {
+	Kind     string    `json:"kind"` // "request" | "doc"
 	TicketID string    `json:"ticketId"`
 	Queue    string    `json:"queue"`
 	Station  string    `json:"station"`
@@ -344,6 +345,14 @@ func pollLoop() {
 			seen[a.TicketID] = a.Level
 			if first && time.Since(a.Since) > 30*time.Minute {
 				continue // don't flood on login with old requests
+			}
+			if a.Kind == "doc" {
+				title := "Approval needed: " + a.Station
+				if a.Level > 0 {
+					title = "Reminder: " + a.Station
+				}
+				notifyDoc(title, a.Queue+" · "+a.Rung+" · "+a.Reason, a.ActURL)
+				continue
 			}
 			title := a.Station + " · " + a.Queue
 			if a.Level > 0 && a.Rung != "" {
@@ -423,5 +432,18 @@ func reloadMain() {
 	winMu.Unlock()
 	if m != nil {
 		m.Dispatch(func() { m.Navigate(strings.TrimRight(get().Server, "/") + "/") })
+	}
+}
+
+// notifyDoc: routed-document pop-up (no accept buttons; it opens the document).
+func notifyDoc(title, msg, url string) {
+	n := toast.Notification{AppID: toastAppID, Title: title, Message: msg, Audio: toast.Default, Duration: toast.Long,
+		ActivationType: "protocol", ActivationArguments: url,
+		Actions: []toast.Action{
+			{Type: "protocol", Label: "Open document", Arguments: url},
+			{Type: "protocol", Label: "Open inbox", Arguments: strings.TrimRight(get().Server, "/") + "/docs"},
+		}}
+	if err := n.Push(); err != nil {
+		_ = exec.Command("msg", "*", title+"\n"+msg).Start()
 	}
 }

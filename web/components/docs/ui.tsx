@@ -13,6 +13,7 @@ export const maroon = {
 
 const PILL: Record<DocStatus, string> = {
   in_review: "bg-amber-100 text-amber-900",
+  changes_requested: "bg-sky-100 text-sky-900",
   approved: "bg-green-100 text-green-900",
   rejected: "bg-red-100 text-red-900",
   withdrawn: "bg-gray-200 text-gray-700",
@@ -36,4 +37,12 @@ export function Card({
   className?: string;
 }) {
   return <div className={`${maroon.card} ${className}`}>{children}</div>;
+}
+
+export function OverdueBadge() {
+  return (
+    <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">
+      Overdue
+    </span>
+  );
 }

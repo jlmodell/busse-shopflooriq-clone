@@ -1178,6 +1178,7 @@ func (a *App) DesktopToken(ctx context.Context, p Principal, ua string) (string,
 
 // Alert is a waiting request the user has been notified about.
 type Alert struct {
+	Kind string `json:"kind"` // "request" | "doc"
 	StatusItem
 	Reason string `json:"reason"`
 	Note   string `json:"note"`
@@ -1207,8 +1208,17 @@ func (a *App) MyAlerts(ctx context.Context, p Principal) ([]Alert, error) {
 			}
 		}
 		if hit {
-			out = append(out, Alert{StatusItem: w, Reason: t.Reason, Note: t.Note, ActURL: a.ActLink(t.ID, me)})
+			out = append(out, Alert{Kind: "request", StatusItem: w, Reason: t.Reason, Note: t.Note, ActURL: a.ActLink(t.ID, me)})
 		}
+	}
+	// documents waiting on me (desktop pop-up + Open button); a reminder re-pops it
+	docs, _ := a.ListDocs(ctx, p, "waiting")
+	for _, d := range docs {
+		if d.Status != DocInReview {
+			continue
+		}
+		out = append(out, Alert{Kind: "doc", StatusItem: StatusItem{TicketID: "doc:" + d.ID, Queue: d.RouteName, Station: d.Title, Since: d.StepAt, Level: d.RemindCount, Rung: stepLabel(d, d.Step)},
+			Reason: "From " + d.CreatedName, ActURL: strings.TrimRight(a.Cfg.PublicURL, "/") + "/docs/" + d.ID})
 	}
 	return out, nil
 }

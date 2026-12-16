@@ -402,6 +402,7 @@ type RouteStep struct {
 	Approvers    []string `json:"approvers" bson:"approvers"`
 	Mode         string   `json:"mode" bson:"mode"`                 // "any" (first approval moves on) | "all"
 	RemindMins   int      `json:"remindMins" bson:"remindMins"`     // remind the waiting approvers after this long (0 = never)
+	RepeatRemind bool     `json:"repeatRemind" bson:"repeatRemind"` // keep reminding every RemindMins until they decide
 	EscalateMins int      `json:"escalateMins" bson:"escalateMins"` // then also notify EscalateTo (0 = never)
 	EscalateTo   []string `json:"escalateTo" bson:"escalateTo"`
 }
@@ -413,8 +414,13 @@ type DocRoute struct {
 	Description string      `json:"description" bson:"description"`
 	Steps       []RouteStep `json:"steps" bson:"steps"`
 	Active      bool        `json:"active" bson:"active"`
-	CreatedAt   time.Time   `json:"createdAt" bson:"createdAt"`
-	UpdatedAt   time.Time   `json:"updatedAt" bson:"updatedAt"`
+	// BusinessHours holds reminders, escalations and due-date nudges until
+	// Mon–Fri 7:00–17:00 plant time (the clocks keep running).
+	BusinessHours bool `json:"businessHours" bson:"businessHours"`
+	// DefaultDueDays pre-fills a due date when sending (0 = none).
+	DefaultDueDays int       `json:"defaultDueDays" bson:"defaultDueDays"`
+	CreatedAt      time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt" bson:"updatedAt"`
 }
 
 func (r DocRoute) GetID() string { return r.ID }
@@ -439,11 +445,17 @@ type DocRequest struct {
 	Status      string           `json:"status" bson:"status"` // in_review | approved | rejected | withdrawn
 	Step        int              `json:"step" bson:"step"`
 	StepAt      time.Time        `json:"stepAt" bson:"stepAt"`
-	Waiting     []string         `json:"waiting" bson:"waiting"`   // emails still to decide on this step
-	Approved    []string         `json:"approved" bson:"approved"` // emails that approved this step
-	Involved    []string         `json:"involved" bson:"involved"` // everyone ever asked (can view)
-	Reminded    int              `json:"-" bson:"reminded"`        // step index last reminded (-1 none)
-	Escalated   int              `json:"-" bson:"escalated"`       // step index last escalated (-1 none)
+	Waiting     []string         `json:"waiting" bson:"waiting"`         // emails still to decide on this step
+	Approved    []string         `json:"approved" bson:"approved"`       // emails that approved this step
+	Involved    []string         `json:"involved" bson:"involved"`       // everyone ever asked (can view)
+	Reminded    int              `json:"-" bson:"reminded"`              // step index last reminded (-1 none)
+	RemindCount int              `json:"remindCount" bson:"remindCount"` // reminders sent on the current step
+	LastRemind  time.Time        `json:"lastRemindAt,omitzero" bson:"lastRemindAt,omitempty"`
+	DueAt       time.Time        `json:"dueAt,omitzero" bson:"dueAt,omitempty"` // optional, set by the sender
+	DueSoonSent bool             `json:"-" bson:"dueSoonSent"`
+	LastOverdue time.Time        `json:"-" bson:"lastOverdue,omitempty"`
+	BusinessHrs bool             `json:"businessHours" bson:"businessHours"` // copied from the route
+	Escalated   int              `json:"-" bson:"escalated"`                 // step index last escalated (-1 none)
 	Files       []ticket.FileRef `json:"files" bson:"files"`
 	Decisions   []DocDecision    `json:"decisions" bson:"decisions"`
 	CreatedBy   string           `json:"createdBy" bson:"createdBy"`
