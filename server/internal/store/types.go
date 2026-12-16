@@ -24,4 +24,6 @@ type (
 	groupT     = model.Group
 	attachT    = model.Attachment
 	settingsT  = model.Settings
+	routeT     = model.DocRoute
+	docT       = model.DocRequest
 )

@@ -700,6 +700,7 @@ func (a *App) Tick(ctx context.Context) error {
 		send(ctx, st)
 	}
 	a.RefreshAndons(ctx)
+	a.TickDocs(ctx)
 	if _, err := a.FlushOutbox(ctx); err != nil {
 		slog.Error("outbox", "err", err)
 	}

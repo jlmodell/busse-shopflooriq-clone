@@ -372,6 +372,7 @@ func (g Group) GetID() string { return g.ID }
 type Attachment struct {
 	ID        string    `json:"id" bson:"_id"`
 	TicketID  string    `json:"ticketId" bson:"ticketId"`
+	DocID     string    `json:"docId,omitempty" bson:"docId,omitempty"` // set instead of TicketID for routed documents
 	Name      string    `json:"name" bson:"name"`
 	Type      string    `json:"type" bson:"type"`
 	Size      int       `json:"size" bson:"size"`
@@ -391,3 +392,65 @@ type Settings struct {
 }
 
 func (s Settings) GetID() string { return s.ID }
+
+// ---------- document routing ----------
+
+// RouteStep is one approval step. Approvers are ladder targets
+// (group:, user:, dept:, role:, manager-of:, email:).
+type RouteStep struct {
+	Label        string   `json:"label" bson:"label"`
+	Approvers    []string `json:"approvers" bson:"approvers"`
+	Mode         string   `json:"mode" bson:"mode"`                 // "any" (first approval moves on) | "all"
+	RemindMins   int      `json:"remindMins" bson:"remindMins"`     // remind the waiting approvers after this long (0 = never)
+	EscalateMins int      `json:"escalateMins" bson:"escalateMins"` // then also notify EscalateTo (0 = never)
+	EscalateTo   []string `json:"escalateTo" bson:"escalateTo"`
+}
+
+// DocRoute is a reusable approval route ("Deviation", "Purchase over $5k").
+type DocRoute struct {
+	ID          string      `json:"id" bson:"_id"`
+	Name        string      `json:"name" bson:"name"`
+	Description string      `json:"description" bson:"description"`
+	Steps       []RouteStep `json:"steps" bson:"steps"`
+	Active      bool        `json:"active" bson:"active"`
+	CreatedAt   time.Time   `json:"createdAt" bson:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt" bson:"updatedAt"`
+}
+
+func (r DocRoute) GetID() string { return r.ID }
+
+type DocDecision struct {
+	Step     int       `json:"step" bson:"step"`
+	By       string    `json:"by" bson:"by"` // user id
+	ByName   string    `json:"byName" bson:"byName"`
+	Decision string    `json:"decision" bson:"decision"` // approve | reject | comment | withdraw | escalated | reminded
+	Note     string    `json:"note" bson:"note"`
+	At       time.Time `json:"at" bson:"at"`
+}
+
+// DocRequest is one document moving through a route.
+type DocRequest struct {
+	ID          string           `json:"id" bson:"_id"`
+	Title       string           `json:"title" bson:"title"`
+	Note        string           `json:"note" bson:"note"`
+	RouteID     string           `json:"routeId" bson:"routeId"`
+	RouteName   string           `json:"routeName" bson:"routeName"`
+	Steps       []RouteStep      `json:"steps" bson:"steps"`   // snapshot when submitted
+	Status      string           `json:"status" bson:"status"` // in_review | approved | rejected | withdrawn
+	Step        int              `json:"step" bson:"step"`
+	StepAt      time.Time        `json:"stepAt" bson:"stepAt"`
+	Waiting     []string         `json:"waiting" bson:"waiting"`   // emails still to decide on this step
+	Approved    []string         `json:"approved" bson:"approved"` // emails that approved this step
+	Involved    []string         `json:"involved" bson:"involved"` // everyone ever asked (can view)
+	Reminded    int              `json:"-" bson:"reminded"`        // step index last reminded (-1 none)
+	Escalated   int              `json:"-" bson:"escalated"`       // step index last escalated (-1 none)
+	Files       []ticket.FileRef `json:"files" bson:"files"`
+	Decisions   []DocDecision    `json:"decisions" bson:"decisions"`
+	CreatedBy   string           `json:"createdBy" bson:"createdBy"`
+	CreatedName string           `json:"createdName" bson:"createdName"`
+	CreatedAt   time.Time        `json:"createdAt" bson:"createdAt"`
+	UpdatedAt   time.Time        `json:"updatedAt" bson:"updatedAt"`
+	ClosedAt    time.Time        `json:"closedAt,omitzero" bson:"closedAt,omitempty"`
+}
+
+func (d DocRequest) GetID() string { return d.ID }

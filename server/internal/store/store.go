@@ -49,6 +49,8 @@ type Store struct {
 	Groups        Repo[model.Group]
 	Attachments   Repo[model.Attachment]
 	Settings      Repo[model.Settings]
+	DocRoutes     Repo[model.DocRoute]
+	Docs          Repo[model.DocRequest]
 	Close         func(context.Context) error
 }
 

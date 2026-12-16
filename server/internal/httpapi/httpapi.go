@@ -79,6 +79,13 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/users", s.listUserNames)
 	authd.Get("/status", s.status)
 	authd.Get("/settings", s.getSettings)
+	authd.Get("/doc-routes", s.listDocRoutes)
+	authd.Get("/docs", s.listDocs)
+	authd.Post("/docs", s.submitDoc)
+	authd.Get("/docs/:id", s.getDoc)
+	authd.Post("/docs/:id/decision", s.decideDoc)
+	authd.Post("/docs/:id/withdraw", s.withdrawDoc)
+	authd.Post("/docs/:id/files", s.addDocFile)
 	authd.Post("/me/desktop-token", s.desktopToken)
 	authd.Get("/me/alerts", s.myAlerts)
 	authd.Get("/tickets", s.listTickets)
@@ -96,6 +103,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Post("/admin/users/:id/login-code", s.issueCode)
 	admin.Get("/admin/people.csv", s.peopleCSV)
 	admin.Put("/admin/settings", s.putSettings)
+	admin.Post("/admin/doc-routes/check", s.checkDocRoute)
 	admin.Get("/admin/flows", s.listFlows)
 	admin.Post("/admin/flows/simulate", s.simulateFlow)
 	admin.Get("/admin/flows/:id", s.getFlow)
@@ -107,6 +115,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	adminCRUD(admin, "queues", func(st *store.Store) store.Repo[model.Queue] { return st.Queues }, s, nil)
 	adminCRUD(admin, "stations", func(st *store.Store) store.Repo[model.Station] { return st.Stations }, s, nil)
 	adminCRUD(admin, "andons", func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s, nil)
+	adminCRUD(admin, "doc-routes", func(st *store.Store) store.Repo[model.DocRoute] { return st.DocRoutes }, s, nil)
 	adminCRUD(admin, "groups", func(st *store.Store) store.Repo[model.Group] { return st.Groups }, s, nil)
 	adminCRUD(admin, "lines", func(st *store.Store) store.Repo[model.Line] { return st.Lines }, s, nil)
 	adminCRUD(admin, "channels", func(st *store.Store) store.Repo[model.Channel] { return st.Channels }, s, nil)
@@ -977,6 +986,8 @@ func keepCreatedAt[T any](d, prev T) T {
 		v.CreatedAt = any(prev).(model.Andon).CreatedAt
 	case *model.Group:
 		v.CreatedAt = any(prev).(model.Group).CreatedAt
+	case *model.DocRoute:
+		v.CreatedAt = any(prev).(model.DocRoute).CreatedAt
 	case *model.Line:
 		v.CreatedAt = any(prev).(model.Line).CreatedAt
 	case *model.Channel:
@@ -1042,6 +1053,14 @@ func withIDAndTimes[T any](d T, id string, now time.Time, created bool) T {
 		v.ID, v.UpdatedAt = id, now
 		if created {
 			v.CreatedAt = now
+		}
+	case *model.DocRoute:
+		v.ID, v.UpdatedAt = id, now
+		if created {
+			v.CreatedAt = now
+		}
+		if v.Steps == nil {
+			v.Steps = []model.RouteStep{}
 		}
 	case *model.Group:
 		v.ID, v.UpdatedAt = id, now
@@ -1180,4 +1199,105 @@ func (s *Server) putSettings(c fiber.Ctx) error {
 	s.audit(c, "settings", "plant", "update", &before, &out)
 	s.App.RefreshAndons(context.WithoutCancel(c.Context()))
 	return c.JSON(out)
+}
+
+// ---------- document routing ----------
+
+func (s *Server) listDocRoutes(c fiber.Ctx) error {
+	rs, err := s.App.ListDocRoutes(c.Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(rs)
+}
+
+func (s *Server) checkDocRoute(c fiber.Ctx) error {
+	var r model.DocRoute
+	if err := c.Bind().JSON(&r); err != nil {
+		return badRequest("invalid JSON body")
+	}
+	p := s.App.CheckRoute(c.Context(), r)
+	if p == nil {
+		p = []string{}
+	}
+	return c.JSON(fiber.Map{"problems": p})
+}
+
+func (s *Server) listDocs(c fiber.Ctx) error {
+	ds, err := s.App.ListDocs(c.Context(), principal(c), c.Query("box"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(ds)
+}
+
+func (s *Server) submitDoc(c fiber.Ctx) error {
+	var in app.NewDoc
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {title, note, routeId}")
+	}
+	d, err := s.App.SubmitDoc(c.Context(), principal(c), in)
+	if err != nil {
+		return err
+	}
+	return c.Status(http.StatusCreated).JSON(d)
+}
+
+func (s *Server) getDoc(c fiber.Ctx) error {
+	d, err := s.App.GetDoc(c.Context(), principal(c), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(d)
+}
+
+func (s *Server) decideDoc(c fiber.Ctx) error {
+	var in struct {
+		Decision string `json:"decision"`
+		Note     string `json:"note"`
+	}
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {decision, note}")
+	}
+	d, err := s.App.DecideDoc(c.Context(), principal(c), c.Params("id"), in.Decision, in.Note)
+	if err != nil {
+		return err
+	}
+	return c.JSON(d)
+}
+
+func (s *Server) withdrawDoc(c fiber.Ctx) error {
+	var in struct {
+		Note string `json:"note"`
+	}
+	_ = c.Bind().JSON(&in)
+	d, err := s.App.WithdrawDoc(c.Context(), principal(c), c.Params("id"), in.Note)
+	if err != nil {
+		return err
+	}
+	return c.JSON(d)
+}
+
+func (s *Server) addDocFile(c fiber.Ctx) error {
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return badRequest("multipart form with a \"file\" field required")
+	}
+	if fh.Size > app.MaxFileBytes {
+		return app.ErrFileTooBig
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, app.MaxFileBytes+1))
+	if err != nil {
+		return err
+	}
+	d, err := s.App.AddDocFile(c.Context(), principal(c), c.Params("id"), fh.Filename, data)
+	if err != nil {
+		return err
+	}
+	return c.Status(http.StatusCreated).JSON(d)
 }

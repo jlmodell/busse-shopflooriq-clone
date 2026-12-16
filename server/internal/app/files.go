@@ -127,6 +127,16 @@ func (a *App) GetFile(ctx context.Context, p Principal, id string) (model.Attach
 	if err != nil {
 		return f, err
 	}
+	if f.DocID != "" {
+		d, err := a.Store.Docs.Get(ctx, f.DocID)
+		if err != nil {
+			return model.Attachment{}, err
+		}
+		if !canSeeDoc(p, d) {
+			return model.Attachment{}, ErrForbidden
+		}
+		return f, nil
+	}
 	t, err := a.Store.Tickets.Get(ctx, f.TicketID)
 	if err != nil {
 		return f, err

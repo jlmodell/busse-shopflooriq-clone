@@ -73,7 +73,7 @@ func NewMongo(ctx context.Context, uri, dbName string) (*Store, error) {
 		Timers: mongoRepo[timerT]{db.Collection("timers")}, TimerRuns: mongoRepo[runT]{db.Collection("timer_runs")},
 		Lines: mongoRepo[lineT]{db.Collection("lines")}, Channels: mongoRepo[chanT]{db.Collection("channels")},
 		Audit: mongoRepo[auditT]{db.Collection("audit_log")}, Outbox: mongoRepo[outboxT]{db.Collection("outbox")},
-		Groups: mongoRepo[groupT]{db.Collection("groups")}, Attachments: mongoRepo[attachT]{db.Collection("attachments")}, Settings: mongoRepo[settingsT]{db.Collection("settings")},
+		Groups: mongoRepo[groupT]{db.Collection("groups")}, Attachments: mongoRepo[attachT]{db.Collection("attachments")}, Settings: mongoRepo[settingsT]{db.Collection("settings")}, DocRoutes: mongoRepo[routeT]{db.Collection("doc_routes")}, Docs: mongoRepo[docT]{db.Collection("docs")},
 		Close: cl.Disconnect,
 	}
 	idx := []struct {
