@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SiteChrome } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,6 +67,11 @@ export function BoardScreen() {
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [filter, setFilter] = useState<BoardFilter>("mine");
+  const [testNote, setTestNote] = useState("");
+  const myIdRef = useRef("");
+  useEffect(() => {
+    myIdRef.current = data?.user.id ?? "";
+  }, [data?.user.id]);
   const [now, setNow] = useState(() => new Date());
   const [link, setLink] = useState<"connecting" | "live" | "polling">(
     "connecting",
@@ -173,6 +178,15 @@ export function BoardScreen() {
     };
     source.addEventListener("ticket.created", onTicket);
     source.addEventListener("ticket.updated", onTicket);
+    // admin test (Admin → Test alerts): banner only for the person it's for
+    source.addEventListener("notify.test", (ev: Event) => {
+      try {
+        const n = JSON.parse(String((ev as MessageEvent).data)) as { userId: string; from: string; message: string };
+        if (n.userId === myIdRef.current) setTestNote(`${n.from}: ${n.message}`);
+      } catch {
+        /* ignore */
+      }
+    });
     source.onopen = () => {
       opened = true;
       setLink("live");
@@ -318,6 +332,16 @@ export function BoardScreen() {
         </span>
       </div>
 
+      {testNote ? (
+        <div role="status" className="flex items-center gap-3 rounded-lg border-2 border-sky-500 bg-sky-50 p-3 text-sky-950 dark:bg-sky-950 dark:text-sky-50">
+          <b>Test notification</b>
+          <span>{testNote}</span>
+          <span className="text-sm opacity-70">— if you see this, on-screen alerts work.</span>
+          <button type="button" className="ml-auto rounded border px-2 py-1 text-sm" onClick={() => setTestNote("")}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
       <StatusBar />
 
       <nav aria-label="Queue filter" className="flex flex-wrap gap-1">

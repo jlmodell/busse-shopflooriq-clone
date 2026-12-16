@@ -385,10 +385,14 @@ func (a Attachment) GetID() string { return a.ID }
 
 // Settings is the plant-wide configuration (one document, ID "plant").
 type Settings struct {
-	ID        string    `json:"-" bson:"_id"`
-	PlantName string    `json:"plantName" bson:"plantName"`
-	TimeZone  string    `json:"timeZone" bson:"timeZone"` // IANA, e.g. America/New_York; every clock, shift and break uses it
-	UpdatedAt time.Time `json:"updatedAt" bson:"updatedAt"`
+	ID        string `json:"-" bson:"_id"`
+	PlantName string `json:"plantName" bson:"plantName"`
+	TimeZone  string `json:"timeZone" bson:"timeZone"` // IANA, e.g. America/New_York; every clock, shift and break uses it
+	// ActivityWebhook: Discord channel webhook for the running request log and
+	// server up/down notices. Only admins see it; "" on save keeps it, "off" clears it.
+	ActivityWebhook string    `json:"activityWebhook,omitempty" bson:"activityWebhook"`
+	ActivitySet     bool      `json:"activityWebhookSet" bson:"-"`
+	UpdatedAt       time.Time `json:"updatedAt" bson:"updatedAt"`
 }
 
 func (s Settings) GetID() string { return s.ID }

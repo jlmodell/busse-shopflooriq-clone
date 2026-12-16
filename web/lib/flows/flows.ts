@@ -6,6 +6,7 @@ export type Rung = {
   label?: string;
   notify: string[];
   channels?: string[];
+  /** Ignored: lights always show the asking station's color. */
   andon?: string;
 };
 
@@ -101,7 +102,6 @@ export function toBody(f: Flow): string {
       };
       if (r.label?.trim()) o.label = r.label.trim();
       if (r.channels?.length) o.channels = r.channels;
-      if (r.andon && r.andon !== "station") o.andon = r.andon;
       return o;
     }),
   };

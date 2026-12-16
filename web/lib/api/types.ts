@@ -195,6 +195,8 @@ export type Station = {
   queueIds: string[];
   andonIds: string[];
   requireConfirm: boolean;
+  /** "#rrggbb": responder-area lights show this color when this station is asking. */
+  color?: string;
   sfiqId?: string;
   createdAt: string;
   updatedAt: string;
@@ -329,5 +331,8 @@ export type HuntGroup = {
 export type PlantSettings = {
   plantName: string;
   timeZone: string;
+  /** Write-only: set to change, "off" to clear; never returned. */
+  activityWebhook?: string;
+  activityWebhookSet?: boolean;
   updatedAt?: string;
 };

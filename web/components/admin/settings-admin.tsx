@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
 import type { PlantSettings } from "@/lib/api/types";
-import { loadPlantSettings, savePlantSettings } from "@/lib/settings/settings";
+import {
+  loadPlantSettings,
+  savePlantSettings,
+  testActivity,
+} from "@/lib/settings/settings";
 
 const ZONES = [
   "America/New_York",
@@ -106,6 +110,56 @@ export function SettingsAdmin() {
           </optgroup>
         </select>
       </label>
+      <fieldset className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+        <legend className="px-1 font-medium">Discord activity log</legend>
+        <p className="text-muted-foreground">
+          A running log of every request (raised, accepted, escalated, done)
+          plus server up/down notices, posted to a Discord channel. Status:{" "}
+          <b>{s.activityWebhookSet ? "on" : "off"}</b>. If nothing is set here,
+          it uses the IT alerts webhook from the server&apos;s .env.
+        </p>
+        <input
+          type="url"
+          value={s.activityWebhook ?? ""}
+          onChange={(e) => setS({ ...s, activityWebhook: e.target.value })}
+          placeholder={
+            s.activityWebhookSet
+              ? "Webhook set — paste a new one to change it"
+              : "https://discord.com/api/webhooks/…"
+          }
+          className="rounded-md border bg-background px-2 py-1.5"
+        />
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={!s.activityWebhookSet}
+            onClick={() =>
+              testActivity().then(
+                () =>
+                  setMsg({
+                    ok: true,
+                    text: "Test sent — check the Discord channel.",
+                  }),
+                (err) =>
+                  setMsg({
+                    ok: false,
+                    text: errorMessage(err, "Discord didn't accept it."),
+                  }),
+              )
+            }
+            className="rounded-md border px-3 py-1.5 disabled:opacity-50"
+          >
+            Send test
+          </button>
+          <button
+            type="button"
+            onClick={() => setS({ ...s, activityWebhook: "off" })}
+            className="rounded-md border px-3 py-1.5"
+          >
+            Turn off (on save)
+          </button>
+        </div>
+      </fieldset>
       <p className="rounded-md bg-muted p-3 text-sm">
         Plant time now: <b>{preview}</b>
       </p>

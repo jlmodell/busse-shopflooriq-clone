@@ -42,7 +42,7 @@ type Rung struct {
 	Label    string   `yaml:"label,omitempty" json:"label,omitempty"`
 	Notify   []string `yaml:"notify" json:"notify"`
 	Channels []string `yaml:"channels,omitempty" json:"channels,omitempty"`
-	Andon    string   `yaml:"andon,omitempty" json:"andon,omitempty"` // station (default) | red | #rrggbb
+	Andon    string   `yaml:"andon,omitempty" json:"andon,omitempty"` // ignored: lights always show the asking station's color (kept so old YAML still loads)
 }
 
 // Env is what a doc is checked against.
@@ -114,8 +114,7 @@ func FromQueue(q model.Queue, env Env) Doc {
 		}
 	}
 	for _, r := range flow.Ladder(q) {
-		andon := r.Andon
-		d.Ladder = append(d.Ladder, Rung{At: dur(r.At), Label: r.Label, Notify: r.Notify, Channels: r.Channels, Andon: andon})
+		d.Ladder = append(d.Ladder, Rung{At: dur(r.At), Label: r.Label, Notify: r.Notify, Channels: r.Channels})
 	}
 	return d
 }
@@ -274,14 +273,7 @@ func Build(d Doc, base model.Queue, env Env) (Result, []string) {
 				add("rung %d: unknown channel %q (use %s)", n, c, strings.Join(knownChannels, ", "))
 			}
 		}
-		andon := strings.TrimSpace(r.Andon)
-		if andon == "station" {
-			andon = ""
-		}
-		if andon != "" && andon != "red" && !isHex(andon) {
-			add("rung %d: andon must be station, red or #rrggbb", n)
-		}
-		q.Ladder = append(q.Ladder, model.Rung{At: at, Label: strings.TrimSpace(r.Label), Notify: r.Notify, Channels: chans, Andon: andon})
+		q.Ladder = append(q.Ladder, model.Rung{At: at, Label: strings.TrimSpace(r.Label), Notify: r.Notify, Channels: chans})
 	}
 	return Result{Queue: q, StationIDs: sids}, probs
 }
@@ -391,12 +383,6 @@ func Simulate(q model.Queue, st model.Station, d flow.Directory) []Step {
 		light := st.Color
 		if light == "" {
 			light = "#FFB400"
-		}
-		switch {
-		case r.Andon == "red":
-			light = "#FF0000"
-		case isHex(r.Andon):
-			light = strings.ToUpper(r.Andon)
 		}
 		s := Step{At: dur(r.At), Label: r.Label, Reaches: fresh, Channels: r.Channels, Light: strings.ToUpper(light), Problems: probs}
 		if s.Label == "" {

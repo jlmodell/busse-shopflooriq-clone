@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { StationColors } from "./station-colors";
 import { RecordEditor } from "@/components/admin/record-editor";
 import {
   adminList,
@@ -358,6 +359,8 @@ export function AdminScreen({ section }: { section: AdminSection }) {
           </ul>
         </section>
       )}
+
+      {section === "stations" && <StationColors />}
 
       {section !== "access" && (
         <RecordEditor

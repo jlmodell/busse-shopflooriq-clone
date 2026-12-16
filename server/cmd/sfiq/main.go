@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"flag"
 	"fmt"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/activity"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -56,6 +57,9 @@ func openStore(ctx context.Context, mem bool) (*store.Store, error) {
 	return store.NewMongo(ctx, env("MONGO_URI", "mongodb://localhost:27017"), env("MONGO_DB", "sfiq"))
 }
 
+// version is set at build time: -ldflags "-X main.version=v1.2.3"
+var version = "dev"
+
 func serve(mem bool, seed string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -95,16 +99,26 @@ func serve(mem bool, seed string) error {
 			IdleGreen:       os.Getenv("ANDON_IDLE_GREEN") == "true",
 			Loc:             mustLoc(env("PLANT_TZ", "America/New_York")),
 			Secret:          secret(),
+			// request log + up/down notices; defaults to the IT ops channel
+			ActivityWebhook: env("DISCORD_ACTIVITY_WEBHOOK", os.Getenv("OPS_WEBHOOK_URL")),
 		},
 		Store: st, Mail: mailer, Hub: hub.New(), Lights: lights, Ops: ops, Now: time.Now,
 	}
 	a.LoadSettings(ctx)
+	a.Activity = activity.New(a.ActivityURL)
+	started := time.Now()
+	if err := a.AnnounceUp(version); err != nil {
+		slog.Warn("startup notice to Discord failed", "err", err)
+	}
 	go a.RunScheduler(ctx, 15*time.Second)
 	a.RefreshAndons(ctx)
 
 	f := httpapi.New(a, httpapi.Options{SecureCookies: os.Getenv("SECURE_COOKIES") == "true"})
 	go func() {
 		<-ctx.Done()
+		if err := a.AnnounceDown("Shut down (service stop, restart or update).", time.Since(started)); err != nil {
+			slog.Warn("shutdown notice to Discord failed", "err", err)
+		}
 		_ = f.ShutdownWithTimeout(5 * time.Second)
 	}()
 	addr := env("HTTP_ADDR", "127.0.0.1:8080") // local only by default; the web app / reverse proxy sits in front

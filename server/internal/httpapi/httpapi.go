@@ -106,6 +106,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Post("/admin/users/:id/login-code", s.issueCode)
 	admin.Get("/admin/people.csv", s.peopleCSV)
 	admin.Put("/admin/settings", s.putSettings)
+	admin.Post("/admin/settings/test-activity", s.testActivity)
+	admin.Post("/admin/test-notify", s.testNotify)
 	admin.Post("/admin/doc-routes/check", s.checkDocRoute)
 	admin.Get("/admin/flows", s.listFlows)
 	admin.Post("/admin/flows/simulate", s.simulateFlow)
@@ -1186,6 +1188,7 @@ func (s *Server) getSettings(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	st.ActivityWebhook = "" // never sent to browsers; admins see activityWebhookSet
 	return c.JSON(st)
 }
 
@@ -1199,6 +1202,7 @@ func (s *Server) putSettings(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	before.ActivityWebhook = "" // keep the webhook URL out of the audit log
 	s.audit(c, "settings", "plant", "update", &before, &out)
 	s.App.RefreshAndons(context.WithoutCancel(c.Context()))
 	return c.JSON(out)
@@ -1350,4 +1354,24 @@ func (s *Server) runHistory(c fiber.Ctx) error {
 	c.Set("Content-Type", "text/csv; charset=utf-8")
 	c.Set("Content-Disposition", `attachment; filename="lot-history.csv"`)
 	return c.SendString(b.String())
+}
+
+// testActivity posts a test line to the activity channel.
+func (s *Server) testActivity(c fiber.Ctx) error {
+	if err := s.App.TestActivity(principal(c)); err != nil {
+		return fiber.NewError(http.StatusBadGateway, "Discord didn't accept it: "+err.Error())
+	}
+	return c.JSON(fiber.Map{"ok": true})
+}
+
+func (s *Server) testNotify(c fiber.Ctx) error {
+	var in app.TestNotify
+	if err := c.Bind().JSON(&in); err != nil {
+		return badRequest("body must be JSON {userId, channels, message}")
+	}
+	res, err := s.App.SendTestNotification(c.Context(), principal(c), in)
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"results": res})
 }

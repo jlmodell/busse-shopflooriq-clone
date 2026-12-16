@@ -32,7 +32,11 @@ export async function savePlantSettings(
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plantName: s.plantName, timeZone: s.timeZone }),
+    body: JSON.stringify({
+      plantName: s.plantName,
+      timeZone: s.timeZone,
+      activityWebhook: s.activityWebhook ?? "",
+    }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok)
@@ -68,5 +72,21 @@ export function plantTime(
     return date.toLocaleString("en-US", { ...opts, timeZone: plantTZ });
   } catch {
     return date.toLocaleString("en-US", opts);
+  }
+}
+
+/** Posts a test line to the Discord activity channel. */
+export async function testActivity(): Promise<void> {
+  const r = await fetch(`${API_BASE}/admin/settings/test-activity`, {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    throw new ApiError(
+      r.status,
+      j.error ?? "http_error",
+      j.message ?? "Discord didn't accept it",
+    );
   }
 }

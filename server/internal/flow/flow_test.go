@@ -144,7 +144,7 @@ func TestLightColor(t *testing.T) {
 		t.Fatalf("color = %q", c)
 	}
 	open[0].Level = 4
-	if c := LightColor(a, open, queues, stations); c != "#FF0000" { // rung says red
+	if c := LightColor(a, open, queues, stations); c != "#27AE60" { // rungs never override: still the asking station
 		t.Fatalf("color = %q", c)
 	}
 }

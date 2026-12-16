@@ -400,12 +400,7 @@ export function FlowEditor({ id }: { id?: string }) {
                 <div
                   key={i}
                   className="flex flex-col gap-3 rounded-md border-l-4 bg-muted/30 p-3"
-                  style={{
-                    borderLeftColor:
-                      r.andon && r.andon !== "station"
-                        ? r.andon
-                        : flow.color || "#FFB400",
-                  }}
+                  style={{ borderLeftColor: flow.color || "#FFB400" }}
                 >
                   <div className="flex flex-wrap items-end gap-3">
                     <span className="text-lg font-semibold">{i + 1}</span>
@@ -427,42 +422,6 @@ export function FlowEditor({ id }: { id?: string }) {
                         placeholder={i === 0 ? "New request" : "Overdue"}
                       />
                     </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      Responder light
-                      <select
-                        value={
-                          !r.andon || r.andon === "station"
-                            ? "station"
-                            : r.andon === "red"
-                              ? "red"
-                              : "custom"
-                        }
-                        onChange={(e) =>
-                          setRung(i, {
-                            andon:
-                              e.target.value === "custom"
-                                ? "#FFB400"
-                                : e.target.value,
-                          })
-                        }
-                        className={field}
-                      >
-                        <option value="station">Station color</option>
-                        <option value="red">Red</option>
-                        <option value="custom">Custom…</option>
-                      </select>
-                    </label>
-                    {r.andon?.startsWith("#") ? (
-                      <input
-                        type="color"
-                        aria-label="Light color"
-                        value={r.andon}
-                        onChange={(e) =>
-                          setRung(i, { andon: e.target.value.toUpperCase() })
-                        }
-                        className="h-9 w-12"
-                      />
-                    ) : null}
                     <div className="ml-auto flex gap-1 text-sm">
                       <button
                         type="button"

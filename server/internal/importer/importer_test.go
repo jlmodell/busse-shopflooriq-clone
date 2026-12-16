@@ -58,7 +58,7 @@ func TestLoadMinimalExport(t *testing.T) {
 	if len(r.Groups) != 1 || r.Groups[0].Name != "Parts Request" || r.Groups[0].MemberIDs[0] != r.Users[0].ID {
 		t.Fatalf("groups = %+v", r.Groups)
 	}
-	if l := r.Queues[0].Ladder; len(l) != 3 || l[0].Notify[0] != "group:Parts Request" || l[1].At != 900 || l[2].Andon != "red" {
+	if l := r.Queues[0].Ladder; len(l) != 3 || l[0].Notify[0] != "group:Parts Request" || l[1].At != 900 || l[2].Andon != "" {
 		t.Fatalf("ladder = %+v", l)
 	}
 	if r.Stations[0].Color == "" || r.Stations[0].Color == r.Stations[1].Color {

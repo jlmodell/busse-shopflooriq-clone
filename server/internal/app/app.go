@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/activity"
 	"html"
 	"log/slog"
 	"slices"
@@ -43,6 +44,7 @@ type Alerter interface {
 }
 
 type Config struct {
+	ActivityWebhook string        // DISCORD_ACTIVITY_WEBHOOK fallback for the request log
 	EmailDomain     string        // busseinc.com
 	AdminEmails     []string      // bootstrap admins
 	AutoCreateUsers bool          // unknown @domain emails become users with no roles
@@ -64,7 +66,9 @@ type App struct {
 	Ops    Alerter
 	Now    func() time.Time
 
-	tz atomic.Pointer[time.Location] // plant time zone from Settings (nil = Cfg.Loc)
+	tz           atomic.Pointer[time.Location] // plant time zone from Settings (nil = Cfg.Loc)
+	activityHook atomic.Pointer[string]        // Discord activity webhook from Settings
+	Activity     *activity.Poster              // running request log (nil = off)
 
 	lightMu  sync.Mutex
 	lightCur map[string]string // andon id -> last state pushed to lights
@@ -438,6 +442,9 @@ func (a *App) event(ctx context.Context, t model.Ticket, action, actor, from, to
 	err := a.Store.TicketEvents.Put(ctx, model.TicketEvent{ID: model.NewID(), TicketID: t.ID, QueueID: t.QueueID, Action: action, ActorID: actor, From: from, To: to, At: a.now(), Payload: payload})
 	if err != nil {
 		slog.Error("ticket event", "err", err)
+	}
+	if a.Activity != nil {
+		go a.logActivity(context.WithoutCancel(ctx), t, action, actor, payload)
 	}
 }
 
@@ -1211,6 +1218,7 @@ func (a *App) MyAlerts(ctx context.Context, p Principal) ([]Alert, error) {
 			out = append(out, Alert{Kind: "request", StatusItem: w, Reason: t.Reason, Note: t.Note, ActURL: a.ActLink(t.ID, me)})
 		}
 	}
+	out = append(out, a.testAlertsFor(strings.ToLower(p.User.Email))...)
 	// documents waiting on me (desktop pop-up + Open button); a reminder re-pops it
 	docs, _ := a.ListDocs(ctx, p, "waiting")
 	for _, d := range docs {

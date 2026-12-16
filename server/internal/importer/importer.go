@@ -234,7 +234,7 @@ func Load(dir string, adminEmails []string, now time.Time) (Result, error) {
 			ladder = append(ladder, model.Rung{At: q.WaitingWarnAfter, Label: "Overdue", Notify: []string{target}, Channels: []string{"screen", "email", "push"}})
 		}
 		if esc := escalateAt(q.WaitingWarnAfter, q.AutoEscalateAfter); esc > 0 {
-			ladder = append(ladder, model.Rung{At: esc, Label: "Escalated", Notify: []string{target}, Channels: []string{"screen", "email", "push"}, Andon: "red"})
+			ladder = append(ladder, model.Rung{At: esc, Label: "Escalated", Notify: []string{target}, Channels: []string{"screen", "email", "push"}})
 		}
 		r.Queues[i].Ladder = ladder
 		r.Queues[i].StopOn = "accept"

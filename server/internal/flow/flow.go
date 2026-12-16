@@ -303,17 +303,9 @@ func LightColor(a model.Andon, open []model.Ticket, queues map[string]model.Queu
 	if best == nil {
 		return ""
 	}
-	ladder := Ladder(queues[best.QueueID])
-	mode := AndonStation
-	if best.Level < len(ladder) {
-		mode = ladder[best.Level].Andon
-	}
-	switch {
-	case mode == AndonRed:
-		return "#FF0000"
-	case strings.HasPrefix(mode, "#"):
-		return strings.ToUpper(mode)
-	}
+	// Lights always show who is asking (the station's color). There is no
+	// red "urgent" override (Jeff, 2026-12-16): escalation goes out by email,
+	// pop-up and Discord instead. A rung's Andon setting is ignored.
 	if c := stations[best.StationID].Color; c != "" {
 		return strings.ToUpper(c)
 	}

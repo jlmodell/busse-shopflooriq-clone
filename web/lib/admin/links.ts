@@ -47,6 +47,11 @@ export const ADMIN_LINKS = [
     blurb: "Pair station PCs, sign-in codes when email is down",
   },
   {
+    href: "/admin/test-alerts",
+    label: "Test alerts",
+    blurb: "Send a test email, pop-up or on-screen alert to anyone",
+  },
+  {
     href: "/admin/settings",
     label: "Plant settings",
     blurb: "Time zone everything runs on",

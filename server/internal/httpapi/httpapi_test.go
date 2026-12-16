@@ -225,12 +225,15 @@ func TestKioskTicketLifecycleEscalationAndAndon(t *testing.T) {
 		}
 		return false
 	})
-	// 30 minutes: escalated rung -> red
+	// 30 minutes: escalated rung -> light stays the station's color (no red override)
+	before := e.lights.state("55:24")
 	e.clock.Add(25 * time.Minute)
 	if err := e.a.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.lights.state("55:24") == "#FF0000" })
+	if got := e.lights.state("55:24"); got != before || got == "#FF0000" {
+		t.Fatalf("escalated light = %q, want station color %q", got, before)
+	}
 
 	// responder accepts, then completes; andon back to green
 	resp_ := e.login("resp@busseinc.com")
@@ -462,7 +465,7 @@ func TestFlowYAMLRoundTripSaveAndSimulate(t *testing.T) {
 		}
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&sim)
-	if len(sim.Timeline) != 2 || sim.Timeline[0].Light != "#27AE60" || sim.Timeline[1].Light != "#FF0000" || !strings.Contains(sim.Timeline[0].Reaches[0], "Resp") {
+	if len(sim.Timeline) != 2 || sim.Timeline[0].Light != "#27AE60" || sim.Timeline[1].Light != "#27AE60" || !strings.Contains(sim.Timeline[0].Reaches[0], "Resp") {
 		t.Fatalf("sim = %+v", sim)
 	}
 }

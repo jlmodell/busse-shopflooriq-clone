@@ -346,6 +346,10 @@ func pollLoop() {
 			if first && time.Since(a.Since) > 30*time.Minute {
 				continue // don't flood on login with old requests
 			}
+			if a.Kind == "test" {
+				notifyTest(a.Station+" "+a.Queue, a.Reason)
+				continue
+			}
 			if a.Kind == "doc" {
 				title := "Approval needed: " + a.Station
 				if a.Level > 0 {
@@ -443,6 +447,14 @@ func notifyDoc(title, msg, url string) {
 			{Type: "protocol", Label: "Open document", Arguments: url},
 			{Type: "protocol", Label: "Open inbox", Arguments: strings.TrimRight(get().Server, "/") + "/docs"},
 		}}
+	if err := n.Push(); err != nil {
+		_ = exec.Command("msg", "*", title+"\n"+msg).Start()
+	}
+}
+
+func notifyTest(title, msg string) {
+	n := toast.Notification{AppID: toastAppID, Title: title, Message: msg + "\nIf you see this, desktop alerts work.", Audio: toast.Default,
+		Actions: []toast.Action{{Type: "protocol", Label: "Open board", Arguments: strings.TrimRight(get().Server, "/") + "/board"}}}
 	if err := n.Push(); err != nil {
 		_ = exec.Command("msg", "*", title+"\n"+msg).Start()
 	}

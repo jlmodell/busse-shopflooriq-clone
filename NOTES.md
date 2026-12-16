@@ -22,7 +22,13 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-16 — CLAUDE: document reminders, due dates, send back, hand off, desktop pop-ups
+### 2026-12-16 — CLAUDE: station colors UI, no red override, Discord activity log + up/down, test alerts
+- **Lights = who's asking, always.** Admin → Stations & lines has a Station colors panel (picker + swatches, duplicate warning). Jeff dropped the red "urgent" override: `flow.LightColor` ignores rung `andon`; flowdoc still accepts `andon:` in YAML but ignores it; ladder editor's "Responder light" control removed; importer no longer sets red. Escalation is signalled by email/pop-up/Discord.
+- **Discord activity log** (`internal/activity`): async embeds per ticket event (raised, accepted/on the way, started, took over, transferred, escalated, cancelled, rejected, done with handler/total time/result), colored with the station color, linking to /board. Webhook = Plant settings (`activityWebhook`, write-only, never returned; "off" clears) → else `DISCORD_ACTIVITY_WEBHOOK` → else `OPS_WEBHOOK_URL`. Test button: `POST /admin/settings/test-activity`.
+- **Up/down**: 🟢 on start (host, version, plant time), 🔴 on graceful stop with uptime. A crash can't announce itself — use an external monitor (Uptime Kuma) for true down alerts.
+- **Test alerts** (`/admin/test-alerts`, `POST /admin/test-notify`): email (real send result), desktop pop-up (queued 2 min in /me/alerts as `kind:"test"`; reports whether the person has a desktop session), on-screen banner on their open board (`notify.test` SSE). SMS/call report "not connected yet". Tray handles `kind:"test"` from v0.1.3.
+
+## 2026-12-16 — CLAUDE: document reminders, due dates, send back, hand off, desktop pop-ups
 - Routes: `businessHours` (hold nudges until Mon–Fri 7–17 plant time), `defaultDueDays`; steps: `repeatRemind` (keep reminding every remindMins).
 - Docs: optional due date (17:00 plant time). Heads-up to whoever has it 24h before, then a daily overdue note (sender copied). Status `changes_requested`: approver "Send back for changes" (note required) → sender fixes + **Resubmit** → same step re-asks its approvers. "Hand off" (`delegate`, to = user id or email) swaps the approver on the step. History logs reminders, escalations, due/overdue nudges.
 - `/me/alerts` now includes docs waiting on you (`kind: "doc"`); tray app shows "Approval needed"/"Reminder" pop-ups with Open document / Open inbox. **Needs a new desktop release (v0.1.2)** — older tray versions show doc alerts with request buttons.
@@ -613,3 +619,4 @@ Format: `YYYY-MM-DD HH:MM ET — [who] — what changed / what's next / anything
 | 2026-12-15 | Timers are in use. Determine their purpose from the Shop Floor IQ export (timer config and history) before designing them | Jeff |
 
 - 2026-12-15 — Jeff: ladder editor should also serve document routing later; design the flow model to allow it.
+- 2026-12-16 — Jeff: no red urgency override on lights; lights always show the requesting station color.

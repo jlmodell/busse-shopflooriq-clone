@@ -55,7 +55,7 @@ func TestBuildValid(t *testing.T) {
 		t.Fatalf("problems: %v", probs)
 	}
 	q := res.Queue
-	if q.ID != "q9" || q.CalendarID != "c1" || q.Repeat != 1800 || !q.ResultRequired || len(q.Ladder) != 3 || q.Ladder[1].At != 1800 || q.Ladder[2].Andon != "red" {
+	if q.ID != "q9" || q.CalendarID != "c1" || q.Repeat != 1800 || !q.ResultRequired || len(q.Ladder) != 3 || q.Ladder[1].At != 1800 || q.Ladder[2].Andon != "" { // andon is accepted but ignored
 		t.Fatalf("queue = %+v", q)
 	}
 	if strings.Join(res.StationIDs, ",") != "s1,s2,s3,s4" {
@@ -89,7 +89,7 @@ ladder:
 	_, probs := Build(d, model.Queue{}, env)
 	all := strings.Join(probs, "\n")
 	for _, want := range []string{"name is required", "color \"blue\"", `did you mean "CNV1"`, `line "Nope"`, "stop_on", "repeat", `calendar "Lunch"`,
-		"rung 1 must be at 0m", `no group "Warehose"`, `unknown channel "pager"`, "andon must be", "rung 2: at 1m must be later", "rung 2: notify is empty"} {
+		"rung 1 must be at 0m", `no group "Warehose"`, `unknown channel "pager"`, "rung 2: at 1m must be later", "rung 2: notify is empty"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing problem %q in:\n%s", want, all)
 		}
@@ -133,7 +133,7 @@ func TestSimulate(t *testing.T) {
 	if steps[0].Reaches[0] != "Ana <ana@busseinc.com>" || steps[0].Light != "#2F80ED" {
 		t.Fatalf("rung 1 = %+v", steps[0])
 	}
-	if steps[1].Reaches[0] != "Max <max@busseinc.com>" || steps[2].Light != "#FF0000" || len(steps[2].Reaches) != 0 || steps[2].Note == "" {
+	if steps[1].Reaches[0] != "Max <max@busseinc.com>" || steps[2].Light != "#2F80ED" || len(steps[2].Reaches) != 0 || steps[2].Note == "" {
 		t.Fatalf("steps = %+v", steps)
 	}
 }

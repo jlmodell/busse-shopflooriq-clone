@@ -24,7 +24,24 @@ func (a *App) Settings(ctx context.Context) (model.Settings, error) {
 	if s.TimeZone == "" {
 		s.TimeZone = a.loc().String()
 	}
+	s.ActivitySet = a.activityURL() != ""
 	return s, nil
+}
+
+// activityURL: the admin-set webhook, else DISCORD_ACTIVITY_WEBHOOK.
+func (a *App) activityURL() string {
+	if v := a.activityHook.Load(); v != nil && *v != "" {
+		return *v
+	}
+	return a.Cfg.ActivityWebhook
+}
+
+// ActivityURL is used by the activity poster.
+func (a *App) ActivityURL() string { return a.activityURL() }
+
+func validWebhook(u string) bool {
+	return strings.HasPrefix(u, "https://discord.com/api/webhooks/") || strings.HasPrefix(u, "https://discordapp.com/api/webhooks/") ||
+		strings.HasPrefix(u, "https://ptb.discord.com/api/webhooks/") || strings.HasPrefix(u, "https://canary.discord.com/api/webhooks/")
 }
 
 // LoadSettings applies stored settings (call at startup).
@@ -36,6 +53,8 @@ func (a *App) LoadSettings(ctx context.Context) {
 	if l, err := time.LoadLocation(s.TimeZone); err == nil {
 		a.tz.Store(l)
 	}
+	hook := s.ActivityWebhook
+	a.activityHook.Store(&hook)
 }
 
 // SaveSettings validates and stores settings; the time zone applies at once.
@@ -47,11 +66,26 @@ func (a *App) SaveSettings(ctx context.Context, in model.Settings) (model.Settin
 	}
 	in.ID = "plant"
 	in.PlantName = strings.TrimSpace(in.PlantName)
+	prev, _ := a.Store.Settings.Get(ctx, "plant")
+	switch hook := strings.TrimSpace(in.ActivityWebhook); {
+	case hook == "":
+		in.ActivityWebhook = prev.ActivityWebhook // keep
+	case strings.EqualFold(hook, "off"):
+		in.ActivityWebhook = ""
+	case !validWebhook(hook):
+		return in, fmt.Errorf("%w: paste a Discord webhook URL (https://discord.com/api/webhooks/…)", ErrInvalid)
+	default:
+		in.ActivityWebhook = hook
+	}
 	in.UpdatedAt = a.now()
 	if err := a.Store.Settings.Put(ctx, in); err != nil {
 		return in, err
 	}
 	a.tz.Store(l)
+	hook := in.ActivityWebhook
+	a.activityHook.Store(&hook)
+	in.ActivitySet = a.activityURL() != ""
+	in.ActivityWebhook = ""
 	return in, nil
 }
 

@@ -23,8 +23,7 @@ test("toBody uses the YAML key names and drops blanks", () => {
   f.ladder.push({
     at: "15m",
     notify: ["manager-of:group:Parts"],
-    andon: "red",
-  });
+  }); // rung andon is dropped: lights always show the station color
   const b = JSON.parse(toBody(f));
   expect(b).toMatchObject({
     name: "Parts",
@@ -37,8 +36,7 @@ test("toBody uses the YAML key names and drops blanks", () => {
   expect(b.ladder[1]).toEqual({
     at: "15m",
     notify: ["manager-of:group:Parts"],
-    andon: "red",
-  });
+  }); // rung andon is dropped: lights always show the station color
   expect(b.reasons).toBeUndefined();
 });
 
