@@ -85,3 +85,31 @@ func TestDocumentRouting(t *testing.T) {
 		t.Fatalf("withdraw closed %d", resp.StatusCode)
 	}
 }
+
+func TestRunHistory(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	base := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+	for i, lot := range []string{"9589R1-2330614-20CS", "9589R1-2330615-20CS", "1234-999-5PCS"} {
+		_ = e.a.Store.TimerRuns.Put(ctx, model.TimerRun{ID: lot, TimerID: "t1", TimerName: "Decor 1", StationID: "cnv1", Lot: lot,
+			Item: strings.Split(lot, "-")[0], StartedAt: base.Add(time.Duration(i) * time.Hour), Completed: true, Good: i != 2, WorkedSeconds: 600 * (i + 1), WallSeconds: 900, Status: "completed"})
+	}
+	admin := e.login("jmodell@busseinc.com")
+	_, out := e.do("GET", "/api/v1/timer-runs/history?q=9589R1", "", admin)
+	sum := out["summary"].(map[string]any)
+	if sum["count"].(float64) != 2 || sum["good"].(float64) != 2 || sum["avgWorkedSeconds"].(float64) != 900 {
+		t.Fatalf("summary %v", sum)
+	}
+	runs := out["runs"].([]any)
+	if runs[0].(map[string]any)["lot"] != "9589R1-2330615-20CS" {
+		t.Fatalf("order %v", runs[0])
+	}
+	_, out = e.do("GET", "/api/v1/timer-runs/history?from=2026-12-15", "", admin)
+	if out["summary"].(map[string]any)["count"].(float64) != 0 {
+		t.Fatalf("date filter %v", out["summary"])
+	}
+	resp, body := e.raw("/api/v1/timer-runs/history?format=csv", admin)
+	if resp.StatusCode != 200 || !strings.HasPrefix(string(body), "started,completed,timer") || strings.Count(string(body), "\n") != 4 {
+		t.Fatalf("csv %d %s", resp.StatusCode, body)
+	}
+}

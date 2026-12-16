@@ -32,6 +32,11 @@ export const ADMIN_LINKS = [
     blurb: "Govee lights: status, test, setup",
   },
   {
+    href: "/admin/timers",
+    label: "Job timers",
+    blurb: "Timer setup and lot history (search, averages, CSV)",
+  },
+  {
     href: "/admin/hours",
     label: "Shifts & breaks",
     blurb: "Working hours and break calendars",
@@ -47,4 +52,3 @@ export const ADMIN_LINKS = [
     blurb: "Time zone everything runs on",
   },
 ] as const;
-

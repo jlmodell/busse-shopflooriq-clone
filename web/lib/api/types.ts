@@ -294,6 +294,7 @@ export const ADMIN_RESOURCES = [
   "shifts",
   "calendars",
   "groups",
+  "timers",
 ] as const;
 
 export type AdminResource = (typeof ADMIN_RESOURCES)[number];

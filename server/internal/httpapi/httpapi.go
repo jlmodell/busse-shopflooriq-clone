@@ -5,6 +5,7 @@ package httpapi
 import (
 	"bufio"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,6 +70,7 @@ func New(a *app.App, opts Options) *fiber.App {
 	authd.Get("/andons", list(func(st *store.Store) store.Repo[model.Andon] { return st.Andons }, s))
 	authd.Get("/timers", s.listTimers)
 	authd.Get("/timer-runs", s.openRuns)
+	authd.Get("/timer-runs/history", s.runHistory)
 	authd.Post("/timer-runs", s.startRun)
 	authd.Post("/timer-runs/:id/actions", s.actRun)
 	authd.Get("/groups", list(func(st *store.Store) store.Repo[model.Group] { return st.Groups }, s))
@@ -1300,4 +1303,50 @@ func (s *Server) addDocFile(c fiber.Ctx) error {
 		return err
 	}
 	return c.Status(http.StatusCreated).JSON(d)
+}
+
+// runHistory: GET /timer-runs/history?timer=&station=&q=&from=YYYY-MM-DD&to=YYYY-MM-DD&limit=&format=csv
+// Dates are plant-local days; "to" is inclusive.
+func (s *Server) runHistory(c fiber.Ctx) error {
+	loc := s.App.Loc()
+	day := func(v string, add int) time.Time {
+		t, err := time.ParseInLocation("2006-01-02", v, loc)
+		if err != nil {
+			return time.Time{}
+		}
+		return t.AddDate(0, 0, add)
+	}
+	limit := 500
+	if c.Query("format") == "csv" {
+		limit = 0
+	} else if n, err := strconv.Atoi(c.Query("limit")); err == nil && n > 0 && n <= 5000 {
+		limit = n
+	}
+	runs, sum, err := s.App.RunHistory(c.Context(), principal(c), app.RunQuery{
+		TimerID: c.Query("timer"), StationID: c.Query("station"), Text: c.Query("q"),
+		From: day(c.Query("from"), 0), To: day(c.Query("to"), 1), Limit: limit,
+	})
+	if err != nil {
+		return err
+	}
+	if c.Query("format") != "csv" {
+		return c.JSON(fiber.Map{"runs": runs, "summary": sum})
+	}
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write([]string{"started", "completed", "timer", "station", "lot", "item", "lot_number", "qty", "unit", "status", "good", "not_good_reason", "worked_minutes", "wall_minutes", "source"})
+	ts := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.In(loc).Format("2006-01-02 15:04")
+	}
+	for _, r := range runs {
+		_ = w.Write([]string{ts(r.StartedAt), ts(r.CompletedAt), r.TimerName, r.StationName, r.Lot, r.Item, r.LotNumber, strconv.Itoa(r.Qty), r.Unit, r.Status,
+			strconv.FormatBool(r.Good), r.NotGoodReason, fmt.Sprintf("%.1f", float64(r.WorkedSeconds)/60), fmt.Sprintf("%.1f", float64(r.WallSeconds)/60), r.Source})
+	}
+	w.Flush()
+	c.Set("Content-Type", "text/csv; charset=utf-8")
+	c.Set("Content-Disposition", `attachment; filename="lot-history.csv"`)
+	return c.SendString(b.String())
 }

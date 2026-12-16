@@ -22,7 +22,11 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-15 — CLAUDE: document routing (maroon "Documents" tab)
+### 2026-12-15 — CLAUDE: job timers admin + lot history
+- `/admin/timers`: **Lot history** (search lot/item, timer, station, date range in plant time; summary = lots, median + average worked/wall time, good %; newest 300 shown; CSV of all matches) and **Setup** (name, on/off, stations by line, break calendar, not-good quick picks). Server: `GET /api/v1/timer-runs/history?timer=&station=&q=&from=&to=&limit=&format=csv`; "timers" added to ADMIN_RESOURCES.
+- Imported SFIQ data skews averages (lots left running overnight: avg worked 12h vs median much lower) — median shown first.
+
+## 2026-12-15 — CLAUDE: document routing (maroon "Documents" tab)
 - Server: `doc_routes` (admin CRUD `/admin/doc-routes`, live check `POST /admin/doc-routes/check`) and `docs`. Steps = approvers (same targets as ladders, incl. off-shift/away skipping), mode any|all, remind after N min, escalate after N min to more people (wall clock). `GET /docs?box=waiting|mine|all`, `POST /docs`, `GET /docs/:id`, `POST /docs/:id/decision {approve|reject|comment, note}` (reject needs a note), `POST /docs/:id/withdraw`, `POST /docs/:id/files`. Emails (maroon button) per recipient with a link, outbox on failure. Visible to submitter, anyone it was routed to, supervisors/admins. Scheduler calls `TickDocs`.
 - Web: `/docs` (inbox tabs), `/docs/new`, `/docs/[id]` (files, approve/reject/comment/withdraw, history, route progress), `/docs/routes` (admin route editor). Maroon theme (#7A1F2B) via `app/docs/layout.tsx` + `components/docs/ui.tsx`. "Documents" added to the site nav; "Document routes" in the admin sidebar.
 
