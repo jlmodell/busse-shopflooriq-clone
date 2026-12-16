@@ -17,6 +17,11 @@ export const ADMIN_LINKS = [
     blurb: "Buttons, ladders, escalation, lights",
   },
   {
+    href: "/docs/routes",
+    label: "Document routes",
+    blurb: "Approval paths for routed documents (maroon tab)",
+  },
+  {
     href: "/admin/stations",
     label: "Stations & lines",
     blurb: "Stations, lines, station messages",
@@ -41,5 +46,5 @@ export const ADMIN_LINKS = [
     label: "Plant settings",
     blurb: "Time zone everything runs on",
   },
-] as const;  { href: "/docs/routes", label: "Document routes", blurb: "Approval paths for routed documents (maroon tab)" },
+] as const;
 
