@@ -41,9 +41,42 @@ var icon []byte
 
 const appName = "Busse Shop Floor"
 
-// PowerShell's AUMID: an unpackaged exe can't post toasts under its own name
-// without a Start-menu shortcut, so the header reads "Windows PowerShell".
-const toastAppID = `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`
+// Toasts post under our own app id, registered per user at startup
+// (HKCU\Software\Classes\AppUserModelId\Busse.ShopFloor with a display name
+// and icon), so the header reads "Busse Shop Floor". If that ever fails we
+// fall back to PowerShell's id so alerts still show.
+const ourAppID = "Busse.ShopFloor"
+const psAppID = `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`
+
+var toastAppID = psAppID
+
+// registerAppID writes the per-user AUMID registration and the icon it points at.
+func registerAppID() {
+	iconPath := filepath.Join(appDir(), "busse.ico")
+	_ = os.MkdirAll(appDir(), 0o700)
+	_ = os.WriteFile(iconPath, icon, 0o600)
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+ourAppID, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if k.SetStringValue("DisplayName", appName) != nil || k.SetStringValue("IconUri", iconPath) != nil {
+		return
+	}
+	_ = k.SetStringValue("IconBackgroundColor", "FFFFFFFF")
+	toastAppID = ourAppID
+}
+
+// push sends a toast, falling back to PowerShell's id if ours is refused.
+func push(n toast.Notification) error {
+	n.AppID = toastAppID
+	err := n.Push()
+	if err != nil && toastAppID != psAppID {
+		n.AppID = psAppID
+		err = n.Push()
+	}
+	return err
+}
 
 type config struct {
 	Server   string `json:"server"`
@@ -91,6 +124,7 @@ func main() {
 		return
 	}
 	loadConfig()
+	registerAppID()
 	if !*hidden {
 		go openWindow("/")
 	}
@@ -414,7 +448,7 @@ func notify(title, msg, actURL string) {
 			{Type: "protocol", Label: "Open board", Arguments: strings.TrimRight(get().Server, "/") + "/board"},
 		}
 	}
-	if err := n.Push(); err != nil {
+	if err := push(n); err != nil {
 		_ = exec.Command("msg", "*", title+"\n"+msg).Start() // last resort
 	}
 }
@@ -447,7 +481,7 @@ func notifyDoc(title, msg, url string) {
 			{Type: "protocol", Label: "Open document", Arguments: url},
 			{Type: "protocol", Label: "Open inbox", Arguments: strings.TrimRight(get().Server, "/") + "/docs"},
 		}}
-	if err := n.Push(); err != nil {
+	if err := push(n); err != nil {
 		_ = exec.Command("msg", "*", title+"\n"+msg).Start()
 	}
 }
@@ -455,7 +489,7 @@ func notifyDoc(title, msg, url string) {
 func notifyTest(title, msg string) {
 	n := toast.Notification{AppID: toastAppID, Title: title, Message: msg + "\nIf you see this, desktop alerts work.", Audio: toast.Default,
 		Actions: []toast.Action{{Type: "protocol", Label: "Open board", Arguments: strings.TrimRight(get().Server, "/") + "/board"}}}
-	if err := n.Push(); err != nil {
+	if err := push(n); err != nil {
 		_ = exec.Command("msg", "*", title+"\n"+msg).Start()
 	}
 }

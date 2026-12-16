@@ -12,8 +12,7 @@ request is waiting on you. Nothing runs locally; it talks to the central server.
 - **Server address:** baked in at build (`SFIQ_SERVER_URL` repo variable); override from
   the tray → *Server address…* (saved in `%APPDATA%\BusseShopFloor\config.json`).
 - **Needs:** Microsoft Edge WebView2 Runtime (built into Windows 11).
-- **Known:** pop-ups are labeled "Windows PowerShell" (unpackaged-app limit; an installer
-  with a Start-menu shortcut would fix it).
+- **Pop-up name:** registers "Busse Shop Floor" for your Windows user on start (HKCU\Software\Classes\AppUserModelId\Busse.ShopFloor); falls back to the PowerShell label if Windows refuses it.
 
 Release: `git tag v0.1.0 && git push origin v0.1.0`.
 Local build: `GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" .`
