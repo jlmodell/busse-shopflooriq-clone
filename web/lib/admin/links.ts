@@ -41,4 +41,5 @@ export const ADMIN_LINKS = [
     label: "Plant settings",
     blurb: "Time zone everything runs on",
   },
-] as const;
+] as const;  { href: "/docs/routes", label: "Document routes", blurb: "Approval paths for routed documents (maroon tab)" },
+

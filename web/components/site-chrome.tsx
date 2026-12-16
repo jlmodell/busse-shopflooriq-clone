@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/kiosk", label: "Kiosk" },
   { href: "/board", label: "Board" },
   { href: "/tv", label: "TV" },
+  { href: "/docs", label: "Documents" },
   { href: "/admin", label: "Admin" },
 ] as const;
 
