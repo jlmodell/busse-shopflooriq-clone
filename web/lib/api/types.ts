@@ -75,6 +75,8 @@ export type Ticket = {
   level: number;
   /** "sfiq" on imported history. Live tickets omit it. */
   source?: string;
+  /** Emails a ladder has notified so far (cumulative). */
+  reached?: string[];
   /** Photos and documents (POST /tickets/:id/files). */
   files?: {
     id: string;

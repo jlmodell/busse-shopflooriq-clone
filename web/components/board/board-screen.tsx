@@ -181,8 +181,13 @@ export function BoardScreen() {
     // admin test (Admin → Test alerts): banner only for the person it's for
     source.addEventListener("notify.test", (ev: Event) => {
       try {
-        const n = JSON.parse(String((ev as MessageEvent).data)) as { userId: string; from: string; message: string };
-        if (n.userId === myIdRef.current) setTestNote(`${n.from}: ${n.message}`);
+        const n = JSON.parse(String((ev as MessageEvent).data)) as {
+          userId: string;
+          from: string;
+          message: string;
+        };
+        if (n.userId === myIdRef.current)
+          setTestNote(`${n.from}: ${n.message}`);
       } catch {
         /* ignore */
       }
@@ -242,7 +247,15 @@ export function BoardScreen() {
     id === data.user.id
       ? "you"
       : (data.users.find((u) => u.id === id)?.name ?? "someone");
-  const shown = sortBoard(data.tickets.filter((t) => visible.has(t.queueId)));
+  // "My queues" also shows anything a ladder has reached me on (escalations)
+  const myEmail = data.user.email.toLowerCase();
+  const shown = sortBoard(
+    data.tickets.filter(
+      (t) =>
+        visible.has(t.queueId) ||
+        (filter === "mine" && (t.reached ?? []).includes(myEmail)),
+    ),
+  );
   const myQueues = data.user.queueIds
     .map((id) => queueById.get(id))
     .filter((q): q is Queue => !!q);
@@ -333,11 +346,20 @@ export function BoardScreen() {
       </div>
 
       {testNote ? (
-        <div role="status" className="flex items-center gap-3 rounded-lg border-2 border-sky-500 bg-sky-50 p-3 text-sky-950 dark:bg-sky-950 dark:text-sky-50">
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-lg border-2 border-sky-500 bg-sky-50 p-3 text-sky-950 dark:bg-sky-950 dark:text-sky-50"
+        >
           <b>Test notification</b>
           <span>{testNote}</span>
-          <span className="text-sm opacity-70">— if you see this, on-screen alerts work.</span>
-          <button type="button" className="ml-auto rounded border px-2 py-1 text-sm" onClick={() => setTestNote("")}>
+          <span className="text-sm opacity-70">
+            — if you see this, on-screen alerts work.
+          </span>
+          <button
+            type="button"
+            className="ml-auto rounded border px-2 py-1 text-sm"
+            onClick={() => setTestNote("")}
+          >
             Dismiss
           </button>
         </div>
