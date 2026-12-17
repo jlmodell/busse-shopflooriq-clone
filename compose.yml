@@ -13,6 +13,8 @@ services:
   mongo:
     image: mongo:7
     restart: unless-stopped
+    # WiredTiger otherwise sizes its cache from the whole host's RAM
+    command: ["--wiredTigerCacheSizeGB", "1"]
     volumes:
       - mongo-data:/data/db
       - ./backups:/backups
@@ -27,8 +29,13 @@ services:
       retries: 10
 
   server:
-    build: ./server
+    build:
+      context: ./server
+      args:
+        VERSION: ${SFIQ_VERSION:-docker}
     restart: unless-stopped
+    # give the server time to post its "stopping" notice and finish requests
+    stop_grace_period: 20s
     env_file: ./server/.env
     environment:
       MONGO_URI: mongodb://mongo:27017
@@ -49,7 +56,8 @@ services:
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:
-      - server
+      server:
+        condition: service_healthy
 
 volumes:
   mongo-data:

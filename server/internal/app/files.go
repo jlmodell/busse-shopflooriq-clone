@@ -89,6 +89,8 @@ func (a *App) canSeeTicket(p Principal, t model.Ticket) bool {
 
 // AddFile attaches a photo or document to a request (open or closed).
 func (a *App) AddFile(ctx context.Context, p Principal, ticketID, name string, data []byte) (model.Ticket, error) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	t, err := a.Store.Tickets.Get(ctx, ticketID)
 	if err != nil {
 		return t, err

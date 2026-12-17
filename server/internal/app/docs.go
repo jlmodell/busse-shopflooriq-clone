@@ -208,6 +208,8 @@ func stepLabel(d model.DocRequest, i int) string {
 
 // DecideDoc: approve | reject | comment (comment from anyone who can see it).
 func (a *App) DecideDoc(ctx context.Context, p Principal, id, decision, note, to string) (model.DocRequest, error) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	d, err := a.Store.Docs.Get(ctx, id)
 	if err != nil {
 		return d, err
@@ -336,6 +338,8 @@ func (a *App) DecideDoc(ctx context.Context, p Principal, id, decision, note, to
 }
 
 func (a *App) WithdrawDoc(ctx context.Context, p Principal, id, note string) (model.DocRequest, error) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	d, err := a.Store.Docs.Get(ctx, id)
 	if err != nil {
 		return d, err
@@ -402,6 +406,8 @@ func (a *App) ListDocs(ctx context.Context, p Principal, box string) ([]model.Do
 
 // AddDocFile attaches a file (submitter or anyone it's routed to).
 func (a *App) AddDocFile(ctx context.Context, p Principal, id, name string, data []byte) (model.DocRequest, error) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	d, err := a.Store.Docs.Get(ctx, id)
 	if err != nil {
 		return d, err
@@ -436,6 +442,8 @@ func (a *App) AddDocFile(ctx context.Context, p Principal, id, name string, data
 // TickDocs sends reminders, escalations and due-date nudges (called from Tick).
 // Routes with business hours hold these until Mon–Fri 7:00–17:00 plant time.
 func (a *App) TickDocs(ctx context.Context) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	open, err := a.Store.Docs.Find(ctx, store.Filter{"status": {DocInReview, DocChanges}})
 	if err != nil {
 		slog.Error("docs tick", "err", err)
@@ -573,12 +581,20 @@ func (a *App) creatorEmail(ctx context.Context, d model.DocRequest) string {
 }
 
 func (a *App) publishDoc(d model.DocRequest) {
-	a.Hub.Publish(hub.Event{Type: "doc.updated", Data: d})
+	// Only the id: every connected screen (kiosks included) receives hub
+	// events, and documents are private to the people on their route.
+	a.Hub.Publish(hub.Event{Type: "doc.updated", Data: map[string]string{"id": d.ID}})
 }
 
 // docMail sends one email per recipient with a link; failures queue in the outbox.
 func (a *App) docMail(ctx context.Context, d model.DocRequest, to []string, subject, body string) {
 	link := strings.TrimRight(a.Cfg.PublicURL, "/") + "/docs/" + d.ID
+	to = slices.Clone(to)
+	ctx = context.WithoutCancel(ctx)
+	go a.docMailSend(ctx, d, to, subject, body, link) // never hold the write lock across SMTP
+}
+
+func (a *App) docMailSend(ctx context.Context, d model.DocRequest, to []string, subject, body, link string) {
 	for _, e := range to {
 		if e == "" {
 			continue

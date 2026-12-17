@@ -22,7 +22,17 @@ start, update it before you push.
 7. **Don't invent APIs.** If unsure a library function exists, check the docs/source and say so in the commit or Handoff log.
 8. **Update §3 (task board) and §7 (handoff log) when you stop working**, even mid-task.
 
-### 2026-12-16 — CLAUDE: station colors UI, no red override, Discord activity log + up/down, test alerts
+### 2026-12-17 — CLAUDE: code review fixes + deploy hardening
+- **Race fix**: `App.wmu` serializes read-modify-write of tickets, docs and timer runs. Before: the scheduler could overwrite an accept with a stale copy (Tick now re-reads each ticket under the lock), two people could accept the same request, and a double-tap could create two requests. Never held across SMTP/Govee; doc emails are now sent in a goroutine.
+- **Desktop tokens are alerts-only**: sessions have `scope`; `desktop` (incl. tokens issued earlier, recognized by user agent) may only `GET /me/alerts`. Previously a tray token was a full session.
+- **Doc privacy**: `doc.updated` SSE events carry only the id (they reach every connected screen, kiosks included).
+- **Admin → People**: "Signed in on" list + "Sign out everywhere" (`GET /admin/users/:id/sessions`, `POST /admin/users/:id/sign-out`, audited).
+- Housekeeping every 6h: expired sessions, sign-in codes, pairing codes deleted.
+- Login `?next=` rejects backslash paths; pages send X-Frame-Options/nosniff/Referrer-Policy; PDFs served without CSP `sandbox` so the viewer opens.
+- Docker: `sfiq health` subcommand + image HEALTHCHECK; web waits for a healthy server; `SFIQ_VERSION` build arg; Mongo cache capped at 1 GB; `stop_grace_period`. `docs/DEPLOY.md` rewritten as a step-by-step runbook. Compose still not run end to end (no daemon in Claude's sandbox).
+- Known/not done: `notify.test` SSE payload goes to all screens (harmless text); desktop webview exposes `sfiqLink` to any page it navigates to; list endpoints load whole collections (fine at current size; RunHistory scans ~20k runs per search).
+
+## 2026-12-16 — CLAUDE: station colors UI, no red override, Discord activity log + up/down, test alerts
 - **Lights = who's asking, always.** Admin → Stations & lines has a Station colors panel (picker + swatches, duplicate warning). Jeff dropped the red "urgent" override: `flow.LightColor` ignores rung `andon`; flowdoc still accepts `andon:` in YAML but ignores it; ladder editor's "Responder light" control removed; importer no longer sets red. Escalation is signalled by email/pop-up/Discord.
 - **Discord activity log** (`internal/activity`): async embeds per ticket event (raised, accepted/on the way, started, took over, transferred, escalated, cancelled, rejected, done with handler/total time/result), colored with the station color, linking to /board. Webhook = Plant settings (`activityWebhook`, write-only, never returned; "off" clears) → else `DISCORD_ACTIVITY_WEBHOOK` → else `OPS_WEBHOOK_URL`. Test button: `POST /admin/settings/test-activity`.
 - **Up/down**: 🟢 on start (host, version, plant time), 🔴 on graceful stop with uptime. A crash can't announce itself — use an external monitor (Uptime Kuma) for true down alerts.

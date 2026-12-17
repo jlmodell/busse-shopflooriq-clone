@@ -143,7 +143,8 @@ function takeNext(): string {
   try {
     const n = sessionStorage.getItem("sfiq_next");
     sessionStorage.removeItem("sfiq_next");
-    if (n && n.startsWith("/") && !n.startsWith("//")) return n;
+    // same-site paths only: no "//host" or "/\\host" (browsers treat \\ as /)
+    if (n && /^\/[A-Za-z0-9]/.test(n) && !n.includes("\\")) return n;
   } catch {}
   return "/";
 }

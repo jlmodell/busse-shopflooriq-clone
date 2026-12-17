@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  API_BASE,
   adminList,
   adminSave,
   errorMessage,
@@ -45,6 +46,9 @@ export function PeopleAdmin() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sessions, setSessions] = useState<
+    { id: string; kind: string; device: string; createdAt: string }[] | null
+  >(null);
 
   async function load() {
     const [us, gs, ss] = await Promise.all([
@@ -76,6 +80,14 @@ export function PeopleAdmin() {
 
   function open(u: User) {
     setMsg(null);
+    setSessions(null);
+    if (u.id) {
+      fetch(`${API_BASE}/admin/users/${encodeURIComponent(u.id)}/sessions`, {
+        credentials: "include",
+      })
+        .then((r) => (r.ok ? r.json() : []))
+        .then(setSessions, () => setSessions([]));
+    }
     setDraft({
       ...u,
       groupIds: groups
@@ -123,6 +135,23 @@ export function PeopleAdmin() {
       setMsg({ ok: false, text: errorMessage(e, "Could not save.") });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function signOutEverywhere() {
+    if (!draft?.id) return;
+    const r = await fetch(
+      `${API_BASE}/admin/users/${encodeURIComponent(draft.id)}/sign-out`,
+      { method: "POST", credentials: "include" },
+    );
+    if (r.ok) {
+      setSessions([]);
+      setMsg({
+        ok: true,
+        text: `Signed ${draft.name} out of every browser and desktop app.`,
+      });
+    } else {
+      setMsg({ ok: false, text: "Could not sign them out." });
     }
   }
 
@@ -431,6 +460,43 @@ export function PeopleAdmin() {
                 ))}
               </div>
             </fieldset>
+            {draft.id ? (
+              <fieldset className="flex flex-col gap-1 rounded-md border p-3 text-sm">
+                <legend className="px-1">Signed in on</legend>
+                {sessions === null ? (
+                  <p className="text-muted-foreground">Loading…</p>
+                ) : sessions.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    Not signed in anywhere.
+                  </p>
+                ) : (
+                  <>
+                    <ul className="flex flex-col gap-1">
+                      {sessions.map((x) => (
+                        <li key={x.id + x.createdAt} className="truncate">
+                          <b>
+                            {x.kind === "desktop"
+                              ? "Desktop app (alerts only)"
+                              : "Browser"}
+                          </b>{" "}
+                          · since {new Date(x.createdAt).toLocaleDateString()}{" "}
+                          <span className="text-muted-foreground">
+                            · {x.device}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => void signOutEverywhere()}
+                      className="mt-1 self-start rounded-md border px-3 py-1.5 text-red-700"
+                    >
+                      Sign out everywhere
+                    </button>
+                  </>
+                )}
+              </fieldset>
+            ) : null}
             <button
               type="submit"
               disabled={busy}

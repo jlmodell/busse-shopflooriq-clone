@@ -76,7 +76,12 @@ type Session struct {
 	ExpiresAt time.Time `json:"expiresAt" bson:"expiresAt"`
 	CreatedAt time.Time `json:"createdAt" bson:"createdAt"`
 	UserAgent string    `json:"userAgent" bson:"userAgent"`
+	// Scope limits what the session may do. "desktop" (tray app token kept in
+	// a file on the PC) can only read that person's alerts.
+	Scope string `json:"scope,omitempty" bson:"scope,omitempty"`
 }
+
+const ScopeDesktop = "desktop"
 
 func (s Session) GetID() string { return s.ID }
 

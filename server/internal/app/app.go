@@ -70,6 +70,12 @@ type App struct {
 	activityHook atomic.Pointer[string]        // Discord activity webhook from Settings
 	Activity     *activity.Poster              // running request log (nil = off)
 
+	// wmu serializes read-modify-write of tickets, documents and timer runs
+	// (one server process). Without it the scheduler could overwrite an accept
+	// with a stale copy, and two people could accept the same request.
+	// Never held across email or light calls.
+	wmu sync.Mutex
+
 	lightMu  sync.Mutex
 	lightCur map[string]string // andon id -> last state pushed to lights
 
@@ -239,6 +245,7 @@ type Principal struct {
 	User      *model.User
 	StationID string
 	SessionID string
+	Scope     string // "" = full session; "desktop" = tray app, alerts only
 }
 
 func (p Principal) Has(role string) bool { return p.User != nil && p.User.Has(role) }
@@ -258,7 +265,10 @@ func (a *App) Authenticate(ctx context.Context, tok string) (Principal, error) {
 	if err != nil || a.now().After(s.ExpiresAt) {
 		return Principal{}, ErrUnauthorized
 	}
-	p := Principal{SessionID: s.ID, StationID: s.StationID}
+	p := Principal{SessionID: s.ID, StationID: s.StationID, Scope: s.Scope}
+	if p.Scope == "" && strings.HasPrefix(s.UserAgent, "desktop: ") {
+		p.Scope = model.ScopeDesktop // tokens issued before scopes existed
+	}
 	if s.UserID != "" {
 		u, err := a.Store.Users.Get(ctx, s.UserID)
 		if err != nil || !u.Active {
@@ -323,9 +333,11 @@ func (a *App) CreateTicket(ctx context.Context, p Principal, in NewTicket) (mode
 	if q.ReasonRequired && strings.TrimSpace(in.Reason) == "" {
 		return model.Ticket{}, ticket.ErrReasonRequired
 	}
+	a.wmu.Lock()
 	if !q.MultipleAllowed {
 		dup, _ := a.Store.Tickets.Find(ctx, store.Filter{"stationId": {st.ID}, "queueId": {q.ID}, "status": store.OpenStatuses})
 		if len(dup) > 0 {
+			a.wmu.Unlock()
 			return dup[0], ErrDuplicate
 		}
 	}
@@ -334,7 +346,9 @@ func (a *App) CreateTicket(ctx context.Context, p Principal, in NewTicket) (mode
 		Reason: strings.TrimSpace(in.Reason), Note: strings.TrimSpace(in.Note), CreatedBy: p.ActorID(), CreatedAt: now, UpdatedAt: now, RungAt: now}
 	dir, _ := a.directory(ctx)
 	send := a.climb(&t, q, dir, -1, 0, false)
-	if err := a.Store.Tickets.Put(ctx, t); err != nil {
+	err = a.Store.Tickets.Put(ctx, t)
+	a.wmu.Unlock()
+	if err != nil {
 		return t, err
 	}
 	a.event(ctx, t, "create", p.ActorID(), "", string(t.Status), nil)
@@ -345,6 +359,16 @@ func (a *App) CreateTicket(ctx context.Context, p Principal, in NewTicket) (mode
 }
 
 func (a *App) ActOnTicket(ctx context.Context, p Principal, id string, cmd ticket.Command) (model.Ticket, error) {
+	a.wmu.Lock()
+	nt, err := a.actOnTicket(ctx, p, id, cmd)
+	a.wmu.Unlock()
+	if err == nil {
+		a.RefreshAndons(ctx)
+	}
+	return nt, err
+}
+
+func (a *App) actOnTicket(ctx context.Context, p Principal, id string, cmd ticket.Command) (model.Ticket, error) {
 	t, err := a.Store.Tickets.Get(ctx, id)
 	if err != nil {
 		return t, err
@@ -388,7 +412,6 @@ func (a *App) ActOnTicket(ctx context.Context, p Principal, id string, cmd ticke
 			go send(context.WithoutCancel(ctx), st)
 		}
 	}
-	a.RefreshAndons(ctx)
 	return nt, nil
 }
 
@@ -682,19 +705,30 @@ func (a *App) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range open {
-		q, ok := byID[t.QueueID]
+	for _, stale := range open {
+		q, ok := byID[stale.QueueID]
 		if !ok {
+			continue
+		}
+		// Re-read under the lock: someone may have accepted or closed it since
+		// the list was loaded (sending mail for earlier tickets takes time).
+		a.wmu.Lock()
+		t, err := a.Store.Tickets.Get(ctx, stale.ID)
+		if err != nil || !slices.Contains(store.OpenStatuses, any(string(t.Status))) {
+			a.wmu.Unlock()
 			continue
 		}
 		step := flow.Next(t, q, dir, flow.Elapsed(clock(q)), a.now())
 		if step.Level == t.Level && !step.Ping {
+			a.wmu.Unlock()
 			continue
 		}
 		from := t.Level
 		send := a.climb(&t, q, dir, from, step.Level, step.Ping)
 		t.UpdatedAt = a.now()
-		if err := a.Store.Tickets.Put(ctx, t); err != nil {
+		err = a.Store.Tickets.Put(ctx, t)
+		a.wmu.Unlock()
+		if err != nil {
 			return err
 		}
 		action := "escalate"
@@ -813,10 +847,15 @@ func (a *App) TestAndon(ctx context.Context, id string) error {
 func (a *App) RunScheduler(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	a.Housekeep(ctx)
+	hk := time.NewTicker(6 * time.Hour)
+	defer hk.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-hk.C:
+			a.Housekeep(ctx)
 		case <-t.C:
 			err := a.Tick(ctx)
 			a.recordTick(err)
@@ -936,6 +975,8 @@ type NewRun struct {
 }
 
 func (a *App) StartRun(ctx context.Context, p Principal, in NewRun) (model.TimerRun, error) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	if p.User == nil && p.StationID != in.StationID {
 		return model.TimerRun{}, ErrForbidden
 	}
@@ -967,6 +1008,8 @@ func (a *App) StartRun(ctx context.Context, p Principal, in NewRun) (model.Timer
 }
 
 func (a *App) ActOnRun(ctx context.Context, p Principal, id string, cmd timerrun.Command) (model.TimerRun, error) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	r, err := a.Store.TimerRuns.Get(ctx, id)
 	if err != nil {
 		return r, err
@@ -1052,9 +1095,19 @@ func (a *App) ViewByToken(ctx context.Context, tok string) (TokenView, error) {
 
 // ActByToken: accept | onmyway | pass, as the link's recipient, no sign-in.
 func (a *App) ActByToken(ctx context.Context, tok, action string) (TokenView, error) {
+	a.wmu.Lock()
+	v, changed, err := a.actByToken(ctx, tok, action)
+	a.wmu.Unlock()
+	if changed {
+		a.RefreshAndons(ctx)
+	}
+	return v, err
+}
+
+func (a *App) actByToken(ctx context.Context, tok, action string) (TokenView, bool, error) {
 	c, t, err := a.tokenTicket(ctx, tok)
 	if err != nil {
-		return TokenView{}, err
+		return TokenView{}, false, err
 	}
 	actor := "email:" + c.Email
 	if u, err := store.One(ctx, a.Store.Users, store.Filter{"email": {c.Email}}); err == nil && u.Active {
@@ -1062,48 +1115,46 @@ func (a *App) ActByToken(ctx context.Context, tok, action string) (TokenView, er
 	}
 	q, err := a.Store.Queues.Get(ctx, t.QueueID)
 	if err != nil {
-		return TokenView{}, err
+		return TokenView{}, false, err
 	}
 	switch action {
 	case "accept", "onmyway":
 		if t.Status != ticket.Waiting {
 			if t.AssigneeID == actor {
-				return a.viewOf(ctx, c, t), nil // already theirs
+				return a.viewOf(ctx, c, t), false, nil // already theirs
 			}
-			return a.viewOf(ctx, c, t), ErrTaken
+			return a.viewOf(ctx, c, t), false, ErrTaken
 		}
 		nt, err := ticket.Apply(t, q.Rules(), ticket.Command{Action: ticket.Accept, ActorID: actor, At: a.now()})
 		if err != nil {
-			return TokenView{}, err
+			return TokenView{}, false, err
 		}
 		if err := a.Store.Tickets.Put(ctx, nt); err != nil {
-			return TokenView{}, err
+			return TokenView{}, false, err
 		}
 		a.event(ctx, nt, "accept", actor, string(t.Status), string(nt.Status), map[string]any{"via": "link", "onMyWay": action == "onmyway"})
 		a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: nt.StationID, QueueID: nt.QueueID, Data: nt})
-		a.RefreshAndons(ctx)
-		return a.viewOf(ctx, c, nt), nil
+		return a.viewOf(ctx, c, nt), true, nil
 	case "pass":
 		// "Can't — pass it on": climb to the next rung now.
 		ladder := flow.Ladder(q)
 		if t.Status != ticket.Waiting || t.Level+1 >= len(ladder) {
-			return a.viewOf(ctx, c, t), fmt.Errorf("%w: nothing to pass to", ErrInvalid)
+			return a.viewOf(ctx, c, t), false, fmt.Errorf("%w: nothing to pass to", ErrInvalid)
 		}
 		dir, _ := a.directory(ctx)
 		from := t.Level
 		send := a.climb(&t, q, dir, from, from+1, false)
 		t.UpdatedAt = a.now()
 		if err := a.Store.Tickets.Put(ctx, t); err != nil {
-			return TokenView{}, err
+			return TokenView{}, false, err
 		}
 		a.event(ctx, t, "escalate", actor, fmt.Sprint(from), fmt.Sprint(t.Level), map[string]any{"why": "passed on by " + c.Email})
 		a.Hub.Publish(hub.Event{Type: "ticket.updated", StationID: t.StationID, QueueID: t.QueueID, Data: t})
 		st, _ := a.Store.Stations.Get(ctx, t.StationID)
 		go send(context.WithoutCancel(ctx), st)
-		a.RefreshAndons(ctx)
-		return a.viewOf(ctx, c, t), nil
+		return a.viewOf(ctx, c, t), true, nil
 	}
-	return TokenView{}, fmt.Errorf("%w: action must be accept, onmyway or pass", ErrInvalid)
+	return TokenView{}, false, fmt.Errorf("%w: action must be accept, onmyway or pass", ErrInvalid)
 }
 
 // StatusItem is one entry of the who's-working bar.
@@ -1179,7 +1230,7 @@ func (a *App) DesktopToken(ctx context.Context, p Principal, ua string) (string,
 	}
 	tok := randomToken()
 	now := a.now()
-	err := a.Store.Sessions.Put(ctx, model.Session{ID: tokenHash(tok), UserID: p.User.ID, ExpiresAt: now.Add(180 * 24 * time.Hour), CreatedAt: now, UserAgent: "desktop: " + ua})
+	err := a.Store.Sessions.Put(ctx, model.Session{ID: tokenHash(tok), UserID: p.User.ID, ExpiresAt: now.Add(180 * 24 * time.Hour), CreatedAt: now, UserAgent: "desktop: " + ua, Scope: model.ScopeDesktop})
 	return tok, err
 }
 

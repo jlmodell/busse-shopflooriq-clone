@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"github.com/jlmodell/busse-shopflooriq-clone/server/internal/activity"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -33,6 +35,9 @@ import (
 
 func main() {
 	loadDotEnv(".env")
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		os.Exit(healthcheck()) // container healthcheck: the image has no shell or curl
+	}
 	if len(os.Args) > 1 && os.Args[1] == "import" {
 		if err := runImport(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "import:", err)
@@ -418,4 +423,24 @@ func loadDotEnv(path string) {
 			os.Setenv(k, v)
 		}
 	}
+}
+
+// healthcheck GETs /healthz on this machine; exit code 0 = healthy.
+func healthcheck() int {
+	_, port, err := net.SplitHostPort(env("HTTP_ADDR", "127.0.0.1:8080"))
+	if err != nil {
+		port = "8080"
+	}
+	c := http.Client{Timeout: 4 * time.Second}
+	resp, err := c.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "healthz status", resp.StatusCode)
+		return 1
+	}
+	return 0
 }

@@ -104,6 +104,8 @@ func New(a *app.App, opts Options) *fiber.App {
 	admin.Post("/andons/:id/test", s.testAndon)
 	admin.Get("/admin/audit", s.listAudit)
 	admin.Post("/admin/users/:id/login-code", s.issueCode)
+	admin.Get("/admin/users/:id/sessions", s.userSessions)
+	admin.Post("/admin/users/:id/sign-out", s.signOutUser)
 	admin.Get("/admin/people.csv", s.peopleCSV)
 	admin.Put("/admin/settings", s.putSettings)
 	admin.Post("/admin/settings/test-activity", s.testActivity)
@@ -275,6 +277,11 @@ func (s *Server) requireAuth(c fiber.Ctx) error {
 	p, err := s.App.Authenticate(c.Context(), tok)
 	if err != nil {
 		return err
+	}
+	// Tray-app tokens can only read alerts. Older tokens (issued before
+	// scopes existed) are recognized by their user agent.
+	if p.Scope == model.ScopeDesktop && !(c.Method() == http.MethodGet && c.Path() == "/api/v1/me/alerts") {
+		return app.ErrForbidden
 	}
 	c.Locals("principal", p)
 	return c.Next()
@@ -1178,7 +1185,11 @@ func (s *Server) getFile(c fiber.Ctx) error {
 	c.Set("Content-Type", f.Type)
 	c.Set("Content-Disposition", disp+"; filename*=UTF-8''"+url.PathEscape(f.Name))
 	c.Set("X-Content-Type-Options", "nosniff")
-	c.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+	csp := "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+	if f.Type != "application/pdf" {
+		csp += "; sandbox" // browsers' built-in PDF viewers don't load in a sandboxed document
+	}
+	c.Set("Content-Security-Policy", csp)
 	c.Set("Cache-Control", "private, max-age=86400")
 	return c.Send(f.Data)
 }
@@ -1374,4 +1385,22 @@ func (s *Server) testNotify(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{"results": res})
+}
+
+func (s *Server) userSessions(c fiber.Ctx) error {
+	ss, err := s.App.UserSessions(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(ss)
+}
+
+// signOutUser ends all of a person's sign-ins (lost laptop, someone left).
+func (s *Server) signOutUser(c fiber.Ctx) error {
+	n, err := s.App.SignOutUser(c.Context(), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	s.audit(c, "users", c.Params("id"), "sign-out", nil, fiber.Map{"sessions": n})
+	return c.JSON(fiber.Map{"signedOut": n})
 }
