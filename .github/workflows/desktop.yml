@@ -3,7 +3,7 @@
 # get the exes as build artifacts without a release.
 #
 # Repo variable (Settings → Secrets and variables → Actions → Variables):
-#   SFIQ_SERVER_URL  optional; defaults to https://shopfloor.bhd-ny.com
+#   SFIQ_SERVER_URL  optional; defaults to https://sf.bhd-ny.com
 name: desktop
 
 on:
@@ -33,7 +33,7 @@ jobs:
           SERVER: ${{ vars.SFIQ_SERVER_URL }}
           VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
         run: |
-          if (-not $env:SERVER) { $env:SERVER = "https://shopfloor.bhd-ny.com" }
+          if (-not $env:SERVER) { $env:SERVER = "https://sf.bhd-ny.com" }
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($pair in @(@("amd64","x64"), @("386","x86"))) {
             $arch, $name = $pair

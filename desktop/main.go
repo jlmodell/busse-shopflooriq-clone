@@ -32,7 +32,7 @@ import (
 
 // Set at build time: -ldflags "-X main.defaultServer=https://... -X main.version=v1.2.3"
 var (
-	defaultServer = "https://shopfloor.bhd-ny.com"
+	defaultServer = "https://sf.bhd-ny.com"
 	version       = "dev"
 )
 
