@@ -2,7 +2,7 @@
 
 Next.js 15 (App Router, TypeScript), Tailwind CSS, and shadcn/ui. Requires Node 22.
 
-The browser talks only to this app. `next.config.ts` rewrites `/api/v1/*` to the Go server (`SFIQ_SERVER_URL`, default `http://127.0.0.1:8080`). Sign-in uses the httpOnly cookie `sfiq_session` (`credentials: "include"`). Page script never reads that cookie.
+The browser talks only to this app. `next.config.mjs` rewrites `/api/v1/*` to the Go server (`SFIQ_SERVER_URL`, default `http://127.0.0.1:8080`). Sign-in uses the httpOnly cookie `sfiq_session` (`credentials: "include"`). Page script never reads that cookie.
 
 ## Setup
 

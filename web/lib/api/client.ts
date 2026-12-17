@@ -20,7 +20,7 @@ import {
   type User,
 } from "./types";
 
-/** Relative to the Next origin. `next.config.ts` rewrites this to the Go server. */
+/** Relative to the Next origin. `next.config.mjs` rewrites this to the Go server. */
 export const API_BASE = "/api/v1";
 
 /**
