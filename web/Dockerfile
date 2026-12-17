@@ -21,4 +21,4 @@ COPY --from=build /app/next.config.ts ./
 COPY --from=build /app/lib ./lib
 USER node
 EXPOSE 3000
-CMD ["node_modules/.bin/next", "start", "-p", "3000"]
+CMD ["node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]

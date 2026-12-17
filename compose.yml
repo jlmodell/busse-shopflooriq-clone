@@ -55,8 +55,12 @@ services:
       args:
         SFIQ_SERVER_URL: http://server:8080
     restart: unless-stopped
+    # Listen on every interface inside the container (Docker sets HOSTNAME to
+    # the container id, which Next.js can otherwise bind to).
+    command: ["node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
     environment:
       SFIQ_SERVER_URL: http://server:8080
+      HOSTNAME: 0.0.0.0
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:
