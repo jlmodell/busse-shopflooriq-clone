@@ -11,7 +11,10 @@ name: sfiq
 
 services:
   mongo:
-    image: mongo:7
+    # MongoDB 5+ needs a CPU with AVX. On a Proxmox VM set the CPU type to
+    # "host" (or x86-64-v3). If you can't, put MONGO_TAG=4.4 in .env next to
+    # this file: 4.4 runs without AVX and is the oldest the server supports.
+    image: mongo:${MONGO_TAG:-7}
     restart: unless-stopped
     # WiredTiger otherwise sizes its cache from the whole host's RAM
     command: ["--wiredTigerCacheSizeGB", "1"]
@@ -23,7 +26,8 @@ services:
     ports:
       - "127.0.0.1:27017:27017"
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      # mongosh on 5+, the older "mongo" shell on 4.4
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping').ok\" || mongo --quiet --eval \"db.adminCommand('ping').ok\""]
       interval: 10s
       timeout: 5s
       retries: 10

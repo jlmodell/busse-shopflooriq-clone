@@ -122,6 +122,7 @@ Sign-ins survive updates and restarts (they're in MongoDB). Requests raised whil
 
 | Symptom | Look at |
 |---|---|
+| `mongo` exits at once with code 132 | The VM's CPU has no AVX (`grep -c avx /proc/cpuinfo` prints 0). Proxmox: VM → Hardware → Processors → Type `host`, then stop/start the VM. Or `echo MONGO_TAG=4.4 >> .env` and `docker compose up -d` |
 | `server` keeps restarting | `docker compose logs server` (usually a bad `.env` value or MongoDB not healthy yet) |
 | Can sign in on http but not https (or the reverse) | `SECURE_COOKIES` must match `PUBLIC_URL`'s scheme |
 | No emails | logs show "EMAIL DOWN"; check SMTP values; queued alerts send when it's back. Admin → Sign-in & tablets can issue a sign-in code meanwhile |
