@@ -100,7 +100,13 @@ func loadConfig() {
 	if err == nil {
 		_ = json.Unmarshal(b, &cfg)
 	}
-	if cfg.Server == "" {
+	// Addresses earlier builds saved as their default (not typed by anyone)
+	// move to the current default, so new releases take effect.
+	switch strings.TrimRight(cfg.Server, "/") {
+	case "", "https://shopfloor.bhd-ny.com", "http://localhost:3000":
+		if cfg.Server != "" && cfg.Server != defaultServer {
+			cfg.Token, cfg.UserName = "", "" // token belonged to the old server
+		}
 		cfg.Server = defaultServer
 	}
 }
