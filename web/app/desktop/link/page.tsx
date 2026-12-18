@@ -18,6 +18,12 @@ export default function DesktopLinkPage() {
   const [msg, setMsg] = useState("Linking this PC for alerts…");
   useEffect(() => {
     (async () => {
+      // "Sign in as someone else" from the tray: sign this window out first.
+      if (new URLSearchParams(window.location.search).get("switch") === "1") {
+        await fetch(`${API_BASE}/auth/logout`, { method: "POST" }).catch(() => undefined);
+        window.location.href = "/login?next=/desktop/link";
+        return;
+      }
       const me = await fetch(`${API_BASE}/me`);
       if (me.status === 401) {
         window.location.href = "/login?next=/desktop/link";

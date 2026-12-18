@@ -256,7 +256,11 @@ func onReady() {
 			case <-mBoard.ClickedCh:
 				go openWindow("/board")
 			case <-mLink.ClickedCh:
-				go openWindow("/desktop/link")
+				if get().Token != "" {
+					go openWindow("/desktop/link?switch=1") // sign the window out, then pick who
+				} else {
+					go openWindow("/desktop/link")
+				}
 			case <-mAlerts.ClickedCh:
 				on := !mAlerts.Checked()
 				update(func(c *config) { c.NoAlerts = !on })
